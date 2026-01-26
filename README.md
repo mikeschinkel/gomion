@@ -7,6 +7,9 @@
 
 ![Gomion Mascot](./assets/gomion-mascot.png)
 
+## Status
+Gomion is pre-alpha and is in active development as of Jan 2026.  IOW, it is not usable at this time, but will hopefully be usable soon.
+
 ---
 
 ## What is Gomion?
