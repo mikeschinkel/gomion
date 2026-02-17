@@ -2,11 +2,12 @@ package gomtui
 
 import (
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
+	"github.com/mikeschinkel/gomion/gommod/gomion"
 )
 
-// ChangeTypeRGBColor returns the RGBColor for a given ChangeType.
-// Maps gitutils.ChangeType to gomtui.RGBColor.
-func ChangeTypeRGBColor(ct gitutils.ChangeType) RGBColor {
+// StatusChangeTypeRGBColor returns the RGBColor for a given StatusChangeType.
+// Maps gitutils.StatusChangeType to gomtui.RGBColor.
+func StatusChangeTypeRGBColor(ct gitutils.StatusChangeType) RGBColor {
 	switch ct {
 	case gitutils.ModifiedChangeType:
 		return YellowColor // Yellow - modified
@@ -25,10 +26,10 @@ func ChangeTypeRGBColor(ct gitutils.ChangeType) RGBColor {
 	}
 }
 
-// ChangeTypeColor returns the color string for a given ChangeType.
-// Convenience wrapper around ChangeTypeRGBColor.
-func ChangeTypeColor(ct gitutils.ChangeType) string {
-	return string(ChangeTypeRGBColor(ct))
+// StatusChangeTypeColor returns the color string for a given StatusChangeType.
+// Convenience wrapper around StatusChangeTypeRGBColor.
+func StatusChangeTypeColor(ct gitutils.StatusChangeType) string {
+	return string(StatusChangeTypeRGBColor(ct))
 }
 
 // StagingRGBColor returns the RGBColor for a given Staging state.
@@ -60,9 +61,9 @@ func renderEnumValue(text string, color RGBColor) string {
 	return renderRGBColor(text, color)
 }
 
-// renderChangeType renders a ChangeType with its associated color.
-func renderChangeType(ct gitutils.ChangeType) string {
-	return renderEnumValue(ct.Label(), ChangeTypeRGBColor(ct))
+// renderStatusChangeType renders a StatusChangeType with its associated color.
+func renderStatusChangeType(ct gitutils.StatusChangeType) string {
+	return renderEnumValue(ct.Label(), StatusChangeTypeRGBColor(ct))
 }
 
 // renderStaging renders a Staging state with its associated color.
@@ -70,7 +71,27 @@ func renderStaging(s gitutils.Staging) string {
 	return renderEnumValue(s.Label(), StagingRGBColor(s))
 }
 
-// renderDisposition renders a FileDisposition with its associated color.
-func renderDisposition(disp FileDisposition) string {
-	return renderEnumValue(disp.Key(), disp.RGBColor())
+// renderIntent renders a FileIntent with its associated color.
+func renderIntent(disp gomion.FileIntent) string {
+	return renderEnumValue(disp.Key(), IntentColor(disp))
+}
+
+// IntentColor returns the lipgloss color for the intent as an RGBColor value
+func IntentColor(d gomion.FileIntent) RGBColor {
+	switch d {
+	case gomion.CommitIntent:
+		return GreenColor // Green
+	case gomion.OmitIntent:
+		return GrayColor // Gray
+	case gomion.GitIgnoreIntent:
+		return RedColor // Red
+	case gomion.GitExcludeIntent:
+		return OrangeColor // Orange
+	case gomion.MixedIntent:
+		return YellowColor // Yellow
+	case gomion.UnspecifiedIntent:
+		fallthrough
+	default:
+		return WhiteColor // White
+	}
 }

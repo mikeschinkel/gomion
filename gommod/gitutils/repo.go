@@ -3,16 +3,12 @@ package gitutils
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/mikeschinkel/go-dt"
 	"golang.org/x/mod/semver"
@@ -26,7 +22,7 @@ type Repo struct {
 	Remote GitRemote
 }
 
-func Open(dir dt.DirPath) (repo *Repo, err error) {
+func OpenRepo(dir dt.DirPath) (repo *Repo, err error) {
 	var root dt.DirPath
 	var out []byte
 
@@ -73,35 +69,6 @@ func (r *Repo) RevParse(ref string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// StatusArgs contains optional arguments for Status()
-type StatusArgs struct {
-	Path          dt.PathSegments // Optional path to check status for
-	HumanReadable bool            // If true, return human-readable format; if false, use --porcelain
-}
-
-// Status returns git status output (package-level function)
-// By default returns machine-readable format (--porcelain)
-// If args.HumanReadable is true, returns human-readable format
-// If args.Path is provided, status is scoped to that path
-func Status(ctx context.Context, root dt.DirPath, args *StatusArgs) (output string, err error) {
-	var cmdArgs []string
-
-	cmdArgs = []string{"status"}
-
-	// Add --porcelain unless HumanReadable is true
-	if args == nil || !args.HumanReadable {
-		cmdArgs = append(cmdArgs, "--porcelain")
-	}
-
-	// Add path if provided
-	if args != nil && args.Path != "" {
-		cmdArgs = append(cmdArgs, string(args.Path))
-	}
-
-	output, err = runGit(ctx, root, cmdArgs...)
-	return output, err
-}
-
 // Status returns git status output
 // By default returns machine-readable format (--porcelain)
 // If args.HumanReadable is true, returns human-readable format
@@ -110,15 +77,19 @@ func (r *Repo) Status(ctx context.Context, args *StatusArgs) (output string, err
 	return Status(ctx, r.Root, args)
 }
 
-func (r *Repo) StatusMap(ctx context.Context, args *StatusArgs) (m StatusMap, err error) {
+func (r *Repo) FilesMap(ctx context.Context, args *StatusArgs) (m FilesMap, err error) {
 	var output string
+	if args == nil {
+		args = &StatusArgs{}
+	}
+	args.HumanReadable = false
 	output, err = r.Status(ctx, args)
 	if err != nil {
 		goto end
 	}
 
 	// Parse git status
-	m, err = ParseStatus(output)
+	m, err = ParseFilesMap(output)
 	if err != nil {
 		goto end
 	}
@@ -181,20 +152,6 @@ end:
 	return ref, err
 }
 
-type RemoteName string
-type GitRemote struct {
-	Name   RemoteName
-	Branch GitRef
-}
-
-func (r GitRemote) String() string {
-	return fmt.Sprintf("%s/%s", r.Name, r.Branch)
-}
-
-func (r GitRemote) IsValid() bool {
-	return len(r.Name) > 0 && len(r.Branch) > 0
-}
-
 // currentRenote the name of the upstream Remote (typically "origin")
 func (r *Repo) currentRemote() (remote GitRemote, err error) {
 	var out string
@@ -218,6 +175,54 @@ end:
 	return remote, err
 }
 
+// CurrentRemoteURL returns the push URL of the current remote
+// Tries get-url first, falls back to parsing remote -v output
+func (r *Repo) CurrentRemoteURL() (url dt.URL, err error) {
+	var remoteName string
+	var out string
+	var lines []string
+	var fields []string
+	var u string
+
+	// Use remote name from Repo if available, otherwise default to first remote
+	remoteName = DefaultRemote // origin
+	if r.Remote.Name != "" {
+		remoteName = string(r.Remote.Name)
+	}
+
+	// Try get-url first (simpler, but may not work on all git versions)
+	u, err = r.runGit(context.Background(), r.Root, "remote", "get-url", remoteName)
+	if err == nil && strings.TrimSpace(u) != "" {
+		url, err = dt.ParseURL(strings.TrimSpace(u))
+		goto end
+	}
+
+	// Fall back to parsing remote -v output
+	out, err = r.runGit(context.Background(), r.Root, "remote", "-v")
+	if err != nil {
+		goto end
+	}
+
+	// Parse output: "remotename\turl (push)"
+	// Find first line with "(push)"
+	lines = strings.Split(strings.TrimSpace(out), "\n")
+	for _, line := range lines {
+		if strings.Contains(line, "(push)") {
+			// Split on whitespace
+			fields = strings.Fields(line)
+			if len(fields) >= 2 {
+				url, err = dt.ParseURL(fields[1])
+				goto end
+			}
+		}
+	}
+
+	err = fmt.Errorf("no push remote found")
+
+end:
+	return url, err
+}
+
 // StatusCounts returns counts of staged, unstaged, and untracked files
 type StatusCounts struct {
 	Staged    int
@@ -225,57 +230,14 @@ type StatusCounts struct {
 	Untracked int
 }
 
-func (r *Repo) StatusCounts() (counts StatusCounts, err error) {
+func (r *Repo) StatusCounts(ctx context.Context, args *StatusArgs) (counts StatusCounts, err error) {
 	var out string
 	var lines []string
 
-	out, err = r.Status(context.Background(), nil)
+	out, err = r.Status(ctx, args)
 	if err != nil {
 		goto end
 	}
-
-	lines = strings.Split(strings.TrimSpace(out), "\n")
-	for _, line := range lines {
-		if line == "" {
-			continue
-		}
-		if len(line) < 2 {
-			continue
-		}
-		x := line[0] // Index (staged) status
-		y := line[1] // Worktree (unstaged) status
-
-		// Untracked files
-		if x == '?' && y == '?' {
-			counts.Untracked++
-			continue
-		}
-
-		// Staged changes
-		if x != ' ' && x != '?' {
-			counts.Staged++
-		}
-
-		// Unstaged changes
-		if y != ' ' && y != '?' {
-			counts.Unstaged++
-		}
-	}
-
-end:
-	return counts, err
-}
-
-// StatusCountsInPath returns counts of staged, unstaged, and untracked files within a specific path
-func (r *Repo) StatusCountsInPath(relPath dt.PathSegments) (counts StatusCounts, err error) {
-	var out string
-	var lines []string
-
-	out, err = r.Status(context.Background(), &StatusArgs{Path: relPath})
-	if err != nil {
-		goto end
-	}
-
 	lines = strings.Split(strings.TrimSpace(out), "\n")
 	for _, line := range lines {
 		if line == "" {
@@ -670,275 +632,109 @@ func (r *Repo) DiffNumStat(fromRef, toRef string, patterns ...string) ([]string,
 	return lines, nil
 }
 
-type CachedWorktree struct {
-	Dir     dt.DirPath
-	repoDir dt.DirPath
-	release func() error
-}
-
-func (cw *CachedWorktree) Close() (err error) {
-	if cw == nil {
-		goto end
-	}
-	if cw.release == nil {
-		goto end
-	}
-	err = cw.release()
-	cw.release = nil
-end:
-	return err
-}
-
-func (cw *CachedWorktree) Checkout(ref string) error {
-	if cw == nil {
-		return fmt.Errorf("nil cached worktree")
-	}
-	if err := ensureSafeCacheRepoDir(cw.repoDir); err != nil {
-		return err
-	}
-
-	if _, err := runGit(context.Background(), cw.repoDir, "checkout", "--force", ref); err != nil {
-		return err
-	}
-	if _, err := runGit(context.Background(), cw.repoDir, "reset", "--hard", ref); err != nil {
-		return err
-	}
-	if _, err := runGit(context.Background(), cw.repoDir, "clean", "-fdx"); err != nil {
-		return err
-	}
-	return nil
-}
-
 func (r *Repo) OpenCachedWorktree(ctx context.Context) (wt *CachedWorktree, err error) {
-	var cacheBase dt.DirPath
-	var release releaseFunc
-
-	cacheBase, err = cacheBaseDir()
-	if err != nil {
-		return nil, err
-	}
-
-	reposDir := dt.DirPathJoin(cacheBase, "repos")
-	repoDir := dt.DirPathJoin(reposDir, repoCacheKey(r.Root))
-	lockDir := dt.DirPathJoin3(cacheBase, "locks", repoCacheKey(r.Root)+".lock")
-
-	err = ensureSameFilesystem(r.Root, cacheBase)
-	if err != nil {
-		goto end
-	}
-
-	release, err = acquireLock(lockDir)
-	if err != nil {
-		goto end
-	}
-
-	wt = &CachedWorktree{
-		Dir:     repoDir,
-		repoDir: repoDir,
-		release: release,
-	}
-
-	if err := reposDir.MkdirAll(0o755); err != nil {
-		err = joinErrs(wt.Close(), err)
-		goto end
-	}
-
-	_, err = dt.FilepathJoin(repoDir, ".git").Stat()
-	if err != nil {
-		if !os.IsNotExist(err) {
-			err = joinErrs(wt.Close(), err)
-			goto end
-		}
-		err := cloneLocalRepo(ctx, r.Root, repoDir)
-		if err != nil {
-			err = joinErrs(wt.Close(), err)
-			goto end
-		}
-	}
-
-	err = ensureSafeCacheRepoDir(repoDir)
-	if err != nil {
-		err = joinErrs(wt.Close(), err)
-		goto end
-	}
-
-	err = refreshFromSource(ctx, repoDir, r.Root)
-	if err != nil {
-		err = joinErrs(wt.Close(), err)
-		goto end
-	}
-
-	_, err = runGit(ctx, repoDir, "clean", "-fdx")
-	if err != nil {
-		err = joinErrs(wt.Close(), err)
-		goto end
-	}
-
-end:
-	return wt, err
+	return openCachedWorktree(ctx, r)
 }
 
-func joinErrs(errs ...error) (err error) {
-	joined := make([]error, len(errs))
-	n := 0
-	for _, err = range errs {
-		if err == nil {
+// GetChangedFiles returns all changed files in the working directory
+// This includes both staged and unstaged changes
+func (r *Repo) GetChangedFiles(ctx context.Context) (files []dt.RelFilepath, err error) {
+	var out string
+	var lines []string
+
+	// Use git status --porcelain to get all changed files
+	// Format: XY filename
+	// X = staged status, Y = unstaged status
+	out, err = r.Status(ctx, nil)
+	if err != nil {
+		goto end
+	}
+
+	lines = strings.Split(out, "\n")
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if len(line) == 0 {
 			continue
 		}
-		joined[n] = err
-		n++
-	}
-	return CombineErrs(joined)
-}
 
-func cloneLocalRepo(ctx context.Context, sourceRepoRoot, destDir dt.DirPath) (err error) {
-	err = destDir.Dir().MkdirAll(0o755)
-	if err != nil {
-		goto end
-	}
-	_, err = runGit(ctx,
-		"", "clone", "--local", "--no-checkout",
-		string(sourceRepoRoot),
-		string(destDir),
-	)
-end:
-	return err
-}
-
-func refreshFromSource(ctx context.Context, cacheRepoDir, sourceRepoRoot dt.DirPath) error {
-	// Always refresh from the source repo, ensuring we have up-to-date commits and tags.
-	// This fetches branches into Remote-tracking refs to avoid updating any checked-out local branch.
-	_, err := runGit(ctx, cacheRepoDir,
-		"fetch", "--prune", "--tags",
-		string(sourceRepoRoot),
-		"+refs/heads/*:refs/remotes/source/*",
-		"+HEAD:refs/remotes/source/HEAD",
-	)
-	return err
-}
-
-func cacheBaseDir() (baseDir dt.DirPath, err error) {
-	v := strings.TrimSpace(os.Getenv("NEXTVER_CACHE_DIR"))
-	if v != "" {
-		baseDir, err = dt.ParseDirPath(v)
-		goto end
-	}
-	baseDir, err = dt.UserCacheDir()
-	if err != nil {
-		goto end
-	}
-end:
-	return baseDir, err
-}
-
-// TODO: Can we not just use the module path?!?
-func repoCacheKey(repoRoot dt.DirPath) string {
-	base := repoRoot.Clean().Base()
-	sum := sha256.Sum256([]byte(repoRoot))
-	return fmt.Sprintf("%s-%s", sanitize(base), hex.EncodeToString(sum[:8]))
-}
-
-func sanitize(ps dt.PathSegment) string {
-	s := strings.TrimSpace(string(ps))
-	if s == "" {
-		return "repo"
-	}
-	var b strings.Builder
-	for _, r := range s {
-		switch {
-		case r >= 'a' && r <= 'z':
-			b.WriteRune(r)
-		case r >= 'A' && r <= 'Z':
-			b.WriteRune(r)
-		case r >= '0' && r <= '9':
-			b.WriteRune(r)
-		case r == '-' || r == '_' || r == '.':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('_')
+		// Split on first space only to separate status from filename
+		// Handles filenames with spaces correctly
+		parts := strings.SplitN(line, " ", 2)
+		if len(parts) < 2 {
+			continue
 		}
-	}
-	return b.String()
-}
-
-type releaseFunc func() error
-
-func acquireLock(lockDir dt.DirPath) (fn releaseFunc, err error) {
-	err = lockDir.Dir().MkdirAll(0o755)
-	if err != nil {
-		goto end
-	}
-	err = lockDir.MkdirAll(0o700)
-	if err != nil {
-		if os.IsExist(err) {
-			err = fmt.Errorf("another tuipoc run is in progress (lock exists at %s)", lockDir)
+		fp := dt.RelFilepath(parts[1])
+		if len(fp) == 0 {
+			continue
 		}
-		goto end
+		if fp[0] == ' ' {
+			fp = fp[1:]
+		}
+		files = append(files, fp)
 	}
-	fn = func() error { return lockDir.Remove() }
+
 end:
-	return fn, err
+	return files, err
 }
 
-func ensureSafeCacheRepoDir(repoDir dt.DirPath) (err error) {
-	var baseDir dt.DirPath
-	var exists bool
+// GetChangedFilesFiltered returns changed files matching the filter function
+// This includes both staged and unstaged changes, filtered by the provided function
+func (r *Repo) GetChangedFilesFiltered(ctx context.Context, filter FileFilter, _ *StatusArgs) (filtered []dt.RelFilepath, err error) {
+	var allFiles []dt.RelFilepath
 
-	if repoDir == "" {
-		err = fmt.Errorf("empty cache repo dir")
-		goto end
-	}
-	baseDir, err = cacheBaseDir()
+	// Get all changed files
+	allFiles, err = r.GetChangedFiles(ctx)
 	if err != nil {
 		goto end
 	}
-	baseDir, err = baseDir.Abs()
-	if err != nil {
-		goto end
+
+	// Apply filter if provided
+	if filter != nil {
+		filtered = make([]dt.RelFilepath, 0, len(allFiles))
+		for _, file := range allFiles {
+			if filter(file) {
+				filtered = append(filtered, file)
+			}
+		}
+	} else {
+		filtered = allFiles
 	}
-	repoDir, err = repoDir.Abs()
-	if err != nil {
-		goto end
-	}
-	if repoDir != baseDir && !repoDir.HasPrefix(baseDir.EnsureTrailSep()) {
-		err = fmt.Errorf("refusing to run in non-cache directory: %s", repoDir)
-		goto end
-	}
-	exists, err = dt.FilepathJoin(repoDir, ".git").Exists()
-	if exists {
-		err = fmt.Errorf("cache repo missing .git directory: %s", repoDir)
-		goto end
-	}
-	if err != nil {
-		err = fmt.Errorf("filesystem error accessing %s", repoDir)
-		goto end
-	}
+
 end:
-	return err
+	return filtered, err
+}
+
+// GetWorkingDiff returns the full diff of all changes in the working directory
+// This includes both staged and unstaged changes
+func (r *Repo) GetWorkingDiff(ctx context.Context) (diff string, err error) {
+	var stagedDiff string
+	var unstagedDiff string
+
+	// Get staged diff (what's in the index)
+	stagedDiff, err = r.GetStagedDiff(ctx)
+	if err != nil {
+		goto end
+	}
+
+	// Get unstaged diff (working directory changes not in index)
+	unstagedDiff, err = r.runGit(ctx, r.Root, "diff")
+	if err != nil {
+		goto end
+	}
+
+	// Combine both diffs
+	if stagedDiff != "" && unstagedDiff != "" {
+		diff = stagedDiff + "\n" + unstagedDiff
+	} else if stagedDiff != "" {
+		diff = stagedDiff
+	} else {
+		diff = unstagedDiff
+	}
+
+end:
+	return diff, err
 }
 
 func (r *Repo) runGit(ctx context.Context, dir dt.DirPath, args ...string) (string, error) {
-	return runGit(ctx, dir, args...)
-}
-
-func runGit(ctx context.Context, dir dt.DirPath, args ...string) (_ string, err error) {
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, "git", args...)
-	if dir != "" {
-		cmd.Dir = string(dir)
-	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err = cmd.Run()
-	if err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg != "" {
-			err = fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, msg)
-		}
-		err = fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
-	}
-	return stdout.String(), err
+	return newGitRunner(dir).runGit(ctx, runGitArgs{Command: args})
 }

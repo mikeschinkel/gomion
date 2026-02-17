@@ -141,14 +141,15 @@ func (e *ReleaseEngine) Run(ctx context.Context) (result *EngineResult, err erro
 		goto end
 	}
 
-	// Step 1.5: Open Git repo for starting repo
-	repo, err = gitutils.Open(repoDir)
+	// Step 1.5: OpenRepo Git repo for starting repo
+	repo, err = gitutils.OpenRepo(repoDir)
 	if err != nil {
 		// Not a git repo - skip
 		err = nil
 		goto end
 	}
 
+	//goland:noinspection GoMaybeNil
 	result.StartBranch = repo.Branch
 	result.StartRemote = repo.Remote
 
@@ -165,15 +166,15 @@ func (e *ReleaseEngine) Run(ctx context.Context) (result *EngineResult, err erro
 	// Step 3: Find all go.mod files
 	e.stream("Finding go.mod files...")
 	goModFiles, err = FindGoModFiles[dt.Filepath](FindGoModFilesArgs{
-		DirPaths:       repoDirsToScan,
-		Config:         e.args.Config,
-		ContinueOnErr:  false,
-		SilenceErrs:    false,
-		SkipBehavior:   SkipUnmanaged,
-		MatchBehavior:  dtx.CollectOnMatch,
-		ParseEntryFunc: nil,
-		Logger:         e.args.Logger,
-		Writer:         e.args.Writer,
+		DirPaths:          repoDirsToScan,
+		Config:            e.args.Config,
+		ContinueOnErr:     false,
+		SilenceErrs:       false,
+		IncludeCleanRepos: true, // Include all repos for regular operations
+		MatchBehavior:     dtx.CollectOnMatch,
+		ParseEntryFunc:    nil,
+		Logger:            e.args.Logger,
+		Writer:            e.args.Writer,
 	})
 	if err != nil {
 		goto end
@@ -289,14 +290,15 @@ func (e *ReleaseEngine) gatherGitStatus(ctx context.Context, result *EngineResul
 	var excludePaths []dt.PathSegments
 	var missingTags []string
 
-	// Open the git repository
-	repo, err = gitutils.Open(result.LeafRepoDir)
+	// OpenRepo the git repository
+	repo, err = gitutils.OpenRepo(result.LeafRepoDir)
 	if err != nil {
 		// Not a git repo - skip gathering status
 		err = nil
 		goto end
 	}
 
+	//goland:noinspection GoMaybeNil
 	result.Branch = repo.Branch
 	result.Remote = repo.Remote
 
@@ -340,7 +342,7 @@ func (e *ReleaseEngine) gatherGitStatus(ctx context.Context, result *EngineResul
 	modRelPath, err = result.LeafModuleDir.Rel(result.LeafRepoDir)
 	if err != nil {
 		// Can't determine relative path - fall back to full repo status
-		counts, err = repo.StatusCounts()
+		counts, err = repo.StatusCounts(ctx, nil)
 	} else {
 		// Build list of submodule paths to exclude
 		excludePaths = e.getSubmodulePathsToExclude(result.LeafRepoDir, result.LeafModuleDir)
@@ -535,12 +537,12 @@ end:
 }
 
 // checkTaggedButNotPushed checks if there's a local tag that hasn't been pushed
-func (e *ReleaseEngine) checkTaggedButNotPushed(ctx context.Context, result *EngineResult) (err error) {
+func (e *ReleaseEngine) checkTaggedButNotPushed(_ context.Context, result *EngineResult) (err error) {
 	var repo *gitutils.Repo
 	var upstreamState gitutils.UpstreamState
 
-	// Open the git repository
-	repo, err = gitutils.Open(result.LeafRepoDir)
+	// OpenRepo the git repository
+	repo, err = gitutils.OpenRepo(result.LeafRepoDir)
 	if err != nil {
 		// Not a git repo or can't access - just skip the check
 		result.LocalTagNotPushed = false
@@ -603,8 +605,8 @@ func (e *ReleaseEngine) computeVerdict(ctx context.Context, result *EngineResult
 		goto end
 	}
 
-	// Open git repository
-	repo, err = gitutils.Open(result.LeafRepoDir)
+	// OpenRepo git repository
+	repo, err = gitutils.OpenRepo(result.LeafRepoDir)
 	if err != nil {
 		result.Verdict = VerdictWithheld
 		result.VerdictReason = "not a git repository"
@@ -642,7 +644,7 @@ func (e *ReleaseEngine) computeVerdict(ctx context.Context, result *EngineResult
 		goto end
 	}
 
-	// Open a cached worktree for analysis
+	// OpenRepo a cached worktree for analysis
 	cached, err = repo.OpenCachedWorktree(ctx)
 	if err != nil {
 		result.Verdict = VerdictWithheld
@@ -653,7 +655,7 @@ func (e *ReleaseEngine) computeVerdict(ctx context.Context, result *EngineResult
 	defer dt.CloseOrLog(cached)
 
 	// Checkout baseline tag
-	err = cached.Checkout(baselineTag)
+	err = cached.Checkout(ctx, baselineTag)
 	if err != nil {
 		result.Verdict = VerdictWithheld
 		result.VerdictReason = "cannot checkout baseline tag: " + err.Error()
@@ -665,7 +667,7 @@ func (e *ReleaseEngine) computeVerdict(ctx context.Context, result *EngineResult
 	baselineModuleDir = dt.DirPathJoin(cached.Dir, modRelPath)
 
 	// Checkout HEAD
-	err = cached.Checkout(headSHA)
+	err = cached.Checkout(ctx, headSHA)
 	if err != nil {
 		result.Verdict = VerdictWithheld
 		result.VerdictReason = "cannot checkout HEAD: " + err.Error()

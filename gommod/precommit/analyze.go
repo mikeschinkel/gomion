@@ -23,8 +23,8 @@ func Analyze(ctx context.Context, args AnalyzeArgs) (result Results, err error) 
 
 	result.Timestamp = time.Now()
 
-	// Open repo
-	repo, err = gitutils.Open(args.ModuleDir)
+	// OpenRepo repo
+	repo, err = gitutils.OpenRepo(args.ModuleDir)
 	if err != nil {
 		goto end
 	}
@@ -39,14 +39,14 @@ func Analyze(ctx context.Context, args AnalyzeArgs) (result Results, err error) 
 		goto end
 	}
 
-	// Open cached worktree and checkout baseline
+	// OpenRepo cached worktree and checkout baseline
 	cachedWT, err = repo.OpenCachedWorktree(ctx)
 	if err != nil {
 		goto end
 	}
-	defer cachedWT.Close()
+	defer dt.CloseOrLog(cachedWT)
 
-	err = cachedWT.Checkout(result.BaselineTag)
+	err = cachedWT.Checkout(ctx, result.BaselineTag)
 	if err != nil {
 		goto end
 	}
@@ -57,7 +57,9 @@ func Analyze(ctx context.Context, args AnalyzeArgs) (result Results, err error) 
 		goto end
 	}
 	stagedDir = dt.DirPath(tempDir)
-	defer os.RemoveAll(string(stagedDir))
+	defer dt.LogOnErrFunc(func() error {
+		return os.RemoveAll(string(stagedDir))
+	})
 
 	// Export staged files to temp directory
 	err = gitutils.ExportStagedFiles(ctx, gitutils.ExportStagedArgs{

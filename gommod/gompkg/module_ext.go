@@ -71,7 +71,7 @@ func (m *ModuleExt) IsInFlux(ctx context.Context) (inFlux bool, reason string, e
 	}
 
 	// Check git dirty state for this specific module (excluding submodules)
-	repo, err = gitutils.Open(m.Repo().DirPath)
+	repo, err = gitutils.OpenRepo(m.Repo().DirPath)
 	if err != nil {
 		// If not a git repo, skip this check
 		err = nil

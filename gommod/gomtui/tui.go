@@ -3,7 +3,7 @@ package gomtui
 import (
 	"context"
 	"log/slog"
-	"strings"
+	"os"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mikeschinkel/go-cliutil"
@@ -11,6 +11,7 @@ import (
 	"github.com/mikeschinkel/go-dt/dtx"
 	"github.com/mikeschinkel/gomion/gommod/askai"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
+	"github.com/mikeschinkel/gomion/gommod/gomion"
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
 )
 
@@ -18,13 +19,21 @@ import (
 type TUI struct {
 	Writer cliutil.Writer
 	Logger *slog.Logger
+	Config any // Config interface for gompkg.Config
+}
+
+type TUIArgs struct {
+	Writer cliutil.Writer
+	Logger *slog.Logger
+	Config any // Config interface for gompkg.Config
 }
 
 // New creates a new TUI instance
-func New(writer cliutil.Writer, logger *slog.Logger) *TUI {
+func New(args TUIArgs) *TUI {
 	return &TUI{
-		Writer: writer,
-		Logger: logger,
+		Writer: args.Writer,
+		Logger: args.Logger,
+		Config: args.Config,
 	}
 }
 
@@ -35,9 +44,8 @@ func New(writer cliutil.Writer, logger *slog.Logger) *TUI {
 func (t *TUI) Run(startDir dt.DirPath) (err error) {
 	var moduleDir dt.DirPath
 	var userRepo *gitutils.Repo
-	var ctx context.Context
 	var exists bool
-	var state EditorState
+	var state AppModel
 	var program *tea.Program
 
 	startDir, err = startDir.Expand()
@@ -62,7 +70,7 @@ func (t *TUI) Run(startDir dt.DirPath) (err error) {
 		goto end
 	}
 	if !exists {
-		err = NewErr(dt.ErrDirDoesNotExist, startDir.ErrKV())
+		err = NewErr(dt.ErrDirNotExist, startDir.ErrKV())
 		goto end
 	}
 
@@ -72,32 +80,30 @@ func (t *TUI) Run(startDir dt.DirPath) (err error) {
 		goto end
 	}
 
-	// Open user repository
-	userRepo, err = gitutils.Open(moduleDir)
+	// OpenRepo user repository
+	userRepo, err = gitutils.OpenRepo(moduleDir)
 	if err != nil {
 		err = NewErr(ErrGit, err)
 		goto end
 	}
 
-	// Initialize EditorState
-	ctx = context.Background()
-	state = EditorState{
-		UserRepo:      userRepo,
-		ModuleDir:     moduleDir,
-		ModuleRelPath: calculateModuleRelPath(userRepo.Root, moduleDir),
-		ViewMode:      FileSelectionView, // Start in File Selection View
-		Writer:        t.Writer,
-	}
+	// Ensure that term.GetSize() is initialized before continuing. This is needed in
+	// Goland terminal for debugging, but is not harmful if not technically needed.
+	EnsureTermGetSize(os.Stdout.Fd())
 
-	// Initialize File Selection View
-	state, err = state.initFileSelectionView(ctx)
-	if err != nil {
-		err = NewErr(ErrGit, err)
-		goto end
-	}
+	// Instantiate AppModel
+	// Default to ModuleScope - will eventually be passed from a module selector UI
+	state = NewAppModel(moduleDir, AppModelArgs{
+		Context:     context.Background(),
+		UserRepo:    userRepo,
+		Writer:      t.Writer,
+		Logger:      t.Logger,
+		Config:      t.Config,
+		CommitScope: gomion.ModuleScope, // Start in module scope
+	})
 
 	// Launch BubbleTea program
-	program = tea.NewProgram(state, tea.WithAltScreen())
+	program = tea.NewProgram(state, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	_, err = program.Run()
 	if err != nil {
 		err = NewErr(ErrGit, err)
@@ -216,39 +222,4 @@ func (t *TUI) generateTakesViaAI(
 	}
 
 	return takes, err
-}
-
-// calculateModuleRelPath calculates the relative path from repo root to module directory
-func calculateModuleRelPath(repoRoot dt.DirPath, moduleDir dt.DirPath) dt.RelDirPath {
-	var relPath dt.RelDirPath
-	var err error
-
-	// If module dir equals repo root, use "."
-	if moduleDir == repoRoot {
-		return "."
-	}
-
-	// Calculate relative path from repo root to module
-	relPath, err = moduleDir.Rel(repoRoot)
-	if err != nil {
-		// Fallback: try string-based calculation
-		// This handles cases where dt.Rel might not work as expected
-		repoStr := string(repoRoot)
-		modStr := string(moduleDir)
-
-		// Ensure repo root ends with separator for clean trimming
-		if !strings.HasSuffix(repoStr, "/") {
-			repoStr += "/"
-		}
-
-		// If module starts with repo root, trim it
-		if strings.HasPrefix(modStr, repoStr) {
-			relPath = dt.RelDirPath(strings.TrimPrefix(modStr, repoStr))
-		} else {
-			// Ultimate fallback: use "."
-			relPath = "."
-		}
-	}
-
-	return relPath
 }

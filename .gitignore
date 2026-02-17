@@ -3,7 +3,9 @@
 .idea
 .idea/**
 
+bin
+
 go.work
 go.work.sum
 
-.gomion
+/.claude/settings.local.json

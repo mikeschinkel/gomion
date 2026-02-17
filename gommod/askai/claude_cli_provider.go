@@ -4,27 +4,35 @@ import (
 	"bytes"
 	"context"
 	"os/exec"
+
+	"github.com/mikeschinkel/go-dt"
 )
 
 // ClaudeCLIProvider implements Provider using the Claude Code CLI
 type ClaudeCLIProvider struct {
 	BaseProvider
 
-	// ClaudeExe is the path/name of the claude executable
-	ClaudeExe string
+	// ClaudeExe is the resolved path to the claude executable
+	ClaudeExe dt.Filepath
 }
 
 // ClaudeCLIProviderArgs contains configuration for Claude CLI provider
 type ClaudeCLIProviderArgs struct {
 	BaseProvider BaseProvider
-	ClaudeExe    string
+	ClaudeExe    dt.Filepath
 }
 
-// NewClaudeCLIProvider creates a new Claude CLI provider with the given configuration
+// NewClaudeCLIProvider creates a new Claude CLI provider with the given configuration.
+// If ClaudeExe is not an absolute path, it will attempt to resolve it using LookPath
+// and common installation directories.
 func NewClaudeCLIProvider(args ClaudeCLIProviderArgs) *ClaudeCLIProvider {
+	var claudeExe dt.Filepath
+
+	claudeExe = resolveClaudeExe(args.ClaudeExe)
+
 	return &ClaudeCLIProvider{
 		BaseProvider: args.BaseProvider,
-		ClaudeExe:    args.ClaudeExe,
+		ClaudeExe:    claudeExe,
 	}
 }
 
@@ -36,9 +44,64 @@ func DefaultClaudeCLIProviderArgs() ClaudeCLIProviderArgs {
 	}
 }
 
+// resolveClaudeExe attempts to resolve the claude executable path.
+// It tries LookPath first, then falls back to common installation directories.
+// Returns the resolved path or the original value if resolution fails.
+func resolveClaudeExe(claudeExe dt.Filepath) (resolved dt.Filepath) {
+	var exePath string
+	var homeDir dt.DirPath
+	var err error
+	var status dt.EntryStatus
+
+	// If already an absolute path and exists, use it
+	if claudeExe.IsAbs() {
+		status, err = claudeExe.Status()
+	}
+	if status == dt.IsFileEntry {
+		resolved = claudeExe
+		goto end
+	}
+
+	// Try LookPath first (searches PATH)
+	exePath, err = exec.LookPath(string(claudeExe))
+	if err == nil {
+		resolved = dt.Filepath(exePath)
+		goto end
+	}
+
+	// Get home directory for fallback paths
+	homeDir, err = dt.UserHomeDir()
+	if err != nil {
+		// Can't resolve home dir, return original
+		resolved = claudeExe
+		goto end
+	}
+
+	// Try common installation directories
+	// These are checked in order of likelihood for typical installations
+	for _, candidate := range []dt.Filepath{
+		dt.FilepathJoin4(homeDir, ".local", "bin", "claude"),          // Common user install
+		dt.FilepathJoin4(homeDir, ".npm", "bin", "claude"),            // Global npm install
+		dt.FilepathJoin5(homeDir, ".nvm", "current", "bin", "claude"), // nvm-based install
+		"/usr/local/bin/claude",                                       // System-wide install
+	} {
+		status, err = candidate.Status()
+		if status == dt.IsFileEntry {
+			resolved = candidate
+			goto end
+		}
+	}
+
+	// Fallback: return original (will fail at runtime with helpful error)
+	resolved = claudeExe
+
+end:
+	return resolved
+}
+
 // Ask implements the Provider interface for Claude CLI
 func (p *ClaudeCLIProvider) Ask(ctx context.Context, prompt string) (response string, err error) {
-	var out []byte
+	var stdout, stderr bytes.Buffer
 	var cmd *exec.Cmd
 
 	// Truncate prompt if it exceeds size limit
@@ -47,30 +110,48 @@ func (p *ClaudeCLIProvider) Ask(ctx context.Context, prompt string) (response st
 	}
 
 	// Create command with context for timeout
-	cmd = exec.CommandContext(ctx, p.ClaudeExe, "-p", prompt)
+	// Use --permission-mode dontAsk to prevent interactive permission prompts
+	// that would cause the process to hang waiting for input
+	cmd = exec.CommandContext(ctx, string(p.ClaudeExe),
+		"-p", prompt,
+		"--permission-mode", "dontAsk",
+	)
+
+	// Capture both stdout and stderr for better error messages
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
 
 	// Execute command
-	out, err = cmd.Output()
+	err = cmd.Run()
 	if err != nil {
-		// Try to provide helpful error message
-		if _, lookErr := exec.LookPath(p.ClaudeExe); lookErr != nil {
-			err = NewErr(ErrAskAI, ErrProviderNotFound,
+		// Include stderr in error message if available
+		stderrMsg := bytes.TrimSpace(stderr.Bytes())
+		if len(stderrMsg) > 0 {
+			err = NewErr(ErrAskAI,
 				"executable", p.ClaudeExe,
-				"message", "claude command not found: install Claude Code CLI first",
+				"stderr", string(stderrMsg),
 				err)
-			goto end
+		} else {
+			err = NewErr(ErrAskAI,
+				"executable", p.ClaudeExe,
+				err)
 		}
-		err = NewErr(ErrAskAI,
-			"executable", p.ClaudeExe,
-			err)
 		goto end
 	}
 
 	// Return trimmed response
-	response = string(bytes.TrimSpace(out))
+	response = string(bytes.TrimSpace(stdout.Bytes()))
 	if response == "" {
-		err = NewErr(ErrAskAI, ErrEmptyResponse,
-			"message", "claude returned empty response")
+		// Check if there's stderr output that might explain the empty response
+		stderrMsg := bytes.TrimSpace(stderr.Bytes())
+		if len(stderrMsg) > 0 {
+			err = NewErr(ErrAskAI, ErrEmptyResponse,
+				"message", "claude returned empty response",
+				"stderr", string(stderrMsg))
+		} else {
+			err = NewErr(ErrAskAI, ErrEmptyResponse,
+				"message", "claude returned empty response")
+		}
 		goto end
 	}
 

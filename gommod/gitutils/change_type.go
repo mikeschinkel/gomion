@@ -1,21 +1,21 @@
 package gitutils
 
-// ChangeType represents git change types from status codes.
+// StatusChangeType represents git change types from status codes.
 // Values correspond to git status --porcelain format codes.
-type ChangeType byte
+type StatusChangeType byte
 
 const (
-	UnknownChangeType   ChangeType = 0
-	ModifiedChangeType  ChangeType = 'M' // Modified
-	AddedChangeType     ChangeType = 'A' // Added (new file)
-	DeletedChangeType   ChangeType = 'D' // Deleted
-	RenamedChangeType   ChangeType = 'R' // Renamed
-	CopiedChangeType    ChangeType = 'C' // Copied
-	UntrackedChangeType ChangeType = '?' // Untracked (new, not in index)
+	UnknownChangeType   StatusChangeType = 0
+	ModifiedChangeType  StatusChangeType = 'M' // Modified
+	AddedChangeType     StatusChangeType = 'A' // Added (new file)
+	DeletedChangeType   StatusChangeType = 'D' // Deleted
+	RenamedChangeType   StatusChangeType = 'R' // Renamed
+	CopiedChangeType    StatusChangeType = 'C' // Copied
+	UntrackedChangeType StatusChangeType = '?' // Untracked (new, not in index)
 )
 
 // String returns the full name of the change type for general purpose use.
-func (ct ChangeType) String() string {
+func (ct StatusChangeType) String() string {
 	switch ct {
 	case ModifiedChangeType:
 		return "Modified"
@@ -35,7 +35,7 @@ func (ct ChangeType) String() string {
 }
 
 // Label returns a short display label for the change type (suitable for table columns).
-func (ct ChangeType) Label() string {
+func (ct StatusChangeType) Label() string {
 	switch ct {
 	case ModifiedChangeType:
 		return "Mod"
@@ -54,9 +54,9 @@ func (ct ChangeType) Label() string {
 	}
 }
 
-// ParseChangeType converts a git status code byte to ChangeType.
+// ParseChangeType converts a git status code byte to StatusChangeType.
 // Returns error if the code is not a recognized git status code.
-func ParseChangeType(code byte) (ct ChangeType, err error) {
+func ParseChangeType(code byte) (ct StatusChangeType, err error) {
 	switch code {
 	case 'M':
 		ct = ModifiedChangeType

@@ -49,7 +49,7 @@ func (s Staging) Label() string {
 // Returns WorktreeStaging if only unstaged change exists.
 // Returns BothStaging if both staged and unstaged changes exist (e.g., file was staged then modified again).
 // Returns NoneStaging if neither change exists.
-func ParseStaging(stagedChange, unstagedChange ChangeType) (s Staging, err error) {
+func ParseStaging(stagedChange, unstagedChange StatusChangeType) (s Staging, err error) {
 	hasStaged := stagedChange != UnknownChangeType
 	hasUnstaged := unstagedChange != UnknownChangeType
 

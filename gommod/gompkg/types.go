@@ -16,3 +16,15 @@ type InputData struct {
 type OutputData struct {
 	Plans []StagingPlan
 }
+
+type TargetKind int
+
+// Module kind constants
+//
+//goland:noinspection GoUnusedConst
+const (
+	UnspecifiedKind TargetKind = iota
+	LibKind
+	ExeKind
+	TestKind
+)

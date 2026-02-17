@@ -1,8 +1,11 @@
 package gomtui
 
 import (
+	"log/slog"
+
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mikeschinkel/gomion/gommod/bubbletree"
 )
 
 // FileContentModel wraps viewport for displaying file content
@@ -11,15 +14,17 @@ type FileContentModel struct {
 	content  string
 	width    int
 	height   int
+	Logger   *slog.Logger
 }
 
 // NewFileContentModel creates a new file content model
-func NewFileContentModel(width, height int) FileContentModel {
+func NewFileContentModel(width, height int, lgr *slog.Logger) FileContentModel {
 	vp := viewport.New(width, height)
 	return FileContentModel{
 		viewport: vp,
 		width:    width,
 		height:   height,
+		Logger:   lgr,
 	}
 }
 
@@ -45,6 +50,14 @@ func (m FileContentModel) SetContent(content string, yOffset int) FileContentMod
 	m.content = content
 	m.viewport.SetContent(content)
 	m.viewport.YOffset = yOffset
+	return m
+}
+
+// SetFile updates the displayed content and sets scroll position from a bubbletree.File
+func (m FileContentModel) SetFile(file *bubbletree.File) FileContentModel {
+	m.content = file.Content()
+	m.viewport.SetContent(m.content)
+	m.viewport.YOffset = file.YOffset
 	return m
 }
 

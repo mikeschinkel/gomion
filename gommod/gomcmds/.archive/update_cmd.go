@@ -60,7 +60,7 @@ package _archive
 //		goto end
 //	}
 //
-//	config.Writer.Printf("Updated %s\n", result.RepoRoot)
+//	config.Writer.Printf("Updated %s\n", result.RepoDir)
 //	config.Writer.Printf("  Found %d required repositories\n", result.RequireCount)
 //
 //end:

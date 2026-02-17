@@ -4,14 +4,14 @@ package gomtui
 type ViewMode int
 
 const (
-	FileSelectionView ViewMode = iota
+	FileIntentsView ViewMode = iota
 	TakesView
 	FilesView
 )
 
 func (v ViewMode) String() string {
 	switch v {
-	case FileSelectionView:
+	case FileIntentsView:
 		return "File Selection"
 	case TakesView:
 		return "Takes"

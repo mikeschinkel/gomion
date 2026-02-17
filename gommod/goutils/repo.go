@@ -8,6 +8,7 @@ import (
 )
 
 // Repo represents a git repository containing one or more Go modules
+// TODO Should this be in goutils since it is specific to git?!?
 type Repo struct {
 	DirPath     RepoDir
 	ModuleGraph *ModuleGraph
