@@ -1,4 +1,4 @@
-.PHONY: help test test-all lint build install clean fmt vet tidy ci ensure-valid work-sync
+.PHONY: help test test-all lint build install clean fmt vet tidy ci ensure-valid work-sync checkpoint
 
 LINTER = "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.6.2"
 BINARY_NAME = gomion
@@ -17,9 +17,12 @@ help:
 	@echo "  make vet          - Run go vet"
 	@echo "  make tidy         - Run go mod tidy (all modules)"
 	@echo "  make work-sync    - Sync workspace with go work sync"
+
 	@echo "  make clean        - Clean build artifacts"
 	@echo "  make ci           - Run all CI checks (fmt, vet, lint, test-all)"
 	@echo "  make ensure-valid - Run quality checks (tidy, test, lint, vet)"
+	@echo "  make checkpoint   - Create checkpoint branch and reset main (saves work)"
+	@echo "                      Use TAG=name to add suffix: checkpoint-<timestamp>-<tag>"
 
 # Go environment (requires jsonv2 experiment)
 GOEXPERIMENT ?= jsonv2
@@ -105,3 +108,15 @@ clean:
 # Run all CI checks locally
 ci: fmt vet lint test-all
 	@echo "All CI checks passed!"
+
+# Create checkpoint branch with current changes
+# Usage: make checkpoint [TAG=name]
+checkpoint:
+	@git add .
+	@git commit -m "checkpoint"   > /dev/null 2>&1
+	@TIMESTAMP=$$(date +%Y-%m-%d_%H.%M.%S); \
+		BRANCH="checkpoint-$$TIMESTAMP"; \
+		if [ -n "$(TAG)" ]; then BRANCH="$$BRANCH-$(TAG)"; fi; \
+		git switch -c $$BRANCH 2>&1 | sed 's/Switched to a //'
+	@git switch main  > /dev/null 2>&1
+	@git reset --soft HEAD^ > /dev/null

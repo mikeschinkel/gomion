@@ -1,15 +1,20 @@
 package gompkg
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"regexp"
+	"strings"
 
 	"github.com/mikeschinkel/go-cliutil"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-dt/dtx"
+	"github.com/mikeschinkel/gomion/gommod/gitutils"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 )
+
+var ErrFailedToCheckGitStatus = errors.New("failed to check git status")
 
 func skipPaths() []dt.PathSegment {
 	return []dt.PathSegment{
@@ -57,27 +62,19 @@ func skipPaths() []dt.PathSegment {
 	}
 }
 
-type SkipBehavior int
-
-const (
-	SkipNone      SkipBehavior = 0
-	SkipManaged   SkipBehavior = 1
-	SkipUnmanaged SkipBehavior = 2
-)
-
 var goModRegexp = regexp.MustCompile(`go\.mod$`)
 var pkgModRegexp = regexp.MustCompile(`pkg[/\\]mod$`)
 
 type FindGoModFilesArgs struct {
-	DirPaths       []dt.DirPath
-	Config         *Config
-	ContinueOnErr  bool
-	SilenceErrs    bool
-	SkipBehavior   SkipBehavior
-	MatchBehavior  dtx.MatchBehavior
-	ParseEntryFunc dtx.ParseEntryFunc
-	Logger         *slog.Logger
-	Writer         cliutil.Writer
+	DirPaths          []dt.DirPath
+	Config            *Config
+	ContinueOnErr     bool
+	SilenceErrs       bool
+	IncludeCleanRepos bool // If false (default), skip modules in repos with no uncommitted changes
+	MatchBehavior     dtx.MatchBehavior
+	ParseEntryFunc    dtx.ParseEntryFunc
+	Logger            *slog.Logger
+	Writer            cliutil.Writer
 }
 
 type findGoModResultType interface {
@@ -98,17 +95,24 @@ func FindGoModFiles[P findGoModResultType](args FindGoModFilesArgs) (files []P, 
 		}
 		files = append(files, results...)
 	}
+
+	// If any errors occurred, return no results - only errors
+	if len(errs) > 0 {
+		err = CombineErrs(errs)
+		files = nil
+		goto end
+	}
+
 	if len(files) == 0 {
 		args.Writer.Printf("No go.mod files found in %s\n", dtx.DirPaths(args.DirPaths).Join(", "))
 		goto end
 	}
-	err = CombineErrs(errs)
 end:
 	return files, err
 }
 
 func findGoModFiles[P findGoModResultType](dp dt.DirPath, args FindGoModFilesArgs) (paths []P, err error) {
-	repoCache := make(map[dt.DirPath]bool)
+	repoDirtyCache := make(map[dt.DirPath]bool)
 	errs := make([]error, 0)
 	skipdirFunc := func(root dt.DirPath, de *dt.DirEntry) (skip bool) {
 		skip = true
@@ -119,7 +123,7 @@ func findGoModFiles[P findGoModResultType](dp dt.DirPath, args FindGoModFilesArg
 		return skip
 	}
 	skipEntryFunc := func(root dt.DirPath, de *dt.DirEntry) (skip bool) {
-		return maybeSkipEntry(root, de, repoCache, &errs, args)
+		return maybeSkipEntry(root, de, repoDirtyCache, &errs, args)
 	}
 	scanner := dtx.NewDirPathScanner(dp, dtx.DirPathScannerArgs{
 		ContinueOnErr:  args.ContinueOnErr,
@@ -133,18 +137,27 @@ func findGoModFiles[P findGoModResultType](dp dt.DirPath, args FindGoModFilesArg
 	var entries []dt.EntryPath
 	entries, err = scanner.Scan()
 	errs = AppendErr(errs, err)
-	err = CombineErrs(errs)
+
+	// If any errors occurred, return no results - only errors
+	if len(errs) > 0 {
+		err = CombineErrs(errs)
+		paths = nil
+		goto end
+	}
+
 	paths = make([]P, len(entries))
 	for i, e := range entries {
 		paths[i] = P(e)
 	}
+end:
 	return paths, err
 }
 
-func maybeSkipEntry(root dt.DirPath, de *dt.DirEntry, managedCache map[dt.DirPath]bool, errs *[]error, args FindGoModFilesArgs) (skip bool) {
+func maybeSkipEntry(root dt.DirPath, de *dt.DirEntry, repoDirtyCache map[dt.DirPath]bool, errs *[]error, args FindGoModFilesArgs) (skip bool) {
 	var moduleDir dt.DirPath
 	var repoRoot dt.DirPath
-	var ok bool
+	var cached bool
+	var isDirty bool
 	var path dt.Filepath
 	var err error
 
@@ -163,49 +176,79 @@ func maybeSkipEntry(root dt.DirPath, de *dt.DirEntry, managedCache map[dt.DirPat
 	repoRoot, err = FindRepoRoot(moduleDir)
 	switch {
 	case errors.Is(err, ErrRepoRootNotFound):
+		// Not in a git repo, include the module
 		err = nil
+		skip = false
 		goto end
 	case err != nil:
 		err = NewErr(ErrFindRepoError, "module_dir", moduleDir, err)
 		*errs = append(*errs, err)
 		if !args.SilenceErrs {
-			// Log errors but continue scanning
 			args.Logger.Warn(ErrNoRepoRoot.Error(), "path", path, "error", err)
 		}
-		err = nil
+		// Continue scanning, but skip this entry
+		skip = true
 		goto end
 	default:
 		// Carry on
 	}
 
-	// Check managedCache first
-	_, ok = managedCache[repoRoot]
-	if !ok {
-		var managed bool
-		managed, err = isRepoManaged(repoRoot)
-		if err != nil {
-			goto end
-		}
-		managedCache[repoRoot] = managed
-	}
-
-	if !managedCache[repoRoot] {
+	// If IncludeCleanRepos is true, don't filter by repo status
+	if args.IncludeCleanRepos {
+		skip = false
 		goto end
 	}
-	skip = true
-	switch {
-	case args.SkipBehavior == SkipManaged && managedCache[repoRoot]:
 
-	case args.SkipBehavior == SkipUnmanaged && !managedCache[repoRoot]:
-	case args.SkipBehavior == SkipNone:
-		fallthrough
-	default:
-		skip = false
+	// Check if we've already checked this repo's dirty status
+	isDirty, cached = repoDirtyCache[repoRoot]
+	if !cached {
+		// Check git status to see if repo has uncommitted changes
+		isDirty, err = isRepoDirty(repoRoot)
+		if err != nil {
+			err = NewErr(ErrFailedToCheckGitStatus, repoRoot.ErrKV(), err)
+			*errs = append(*errs, err)
+			if !args.SilenceErrs {
+				args.Logger.Warn("failed to check git status", "repo_root", repoRoot, "error", err)
+			}
+			// Continue scanning, but skip this entry
+			skip = true
+			goto end
+		}
+		repoDirtyCache[repoRoot] = isDirty
 	}
+
+	// Skip modules in clean repos
+	skip = !isDirty
 
 end:
 	if skip && de.IsDir() {
 		de.SkipDir()
 	}
 	return skip
+}
+
+// isRepoDirty checks if a git repository has uncommitted changes
+// Returns true if there are any uncommitted changes (staged, unstaged, or untracked files)
+// Uses git status --porcelain which doesn't check upstream branches
+func isRepoDirty(repoRoot dt.DirPath) (isDirty bool, err error) {
+	var repo *gitutils.Repo
+	var output string
+
+	repo, err = gitutils.OpenRepo(repoRoot)
+	if err != nil {
+		goto end
+	}
+
+	// Use git status --porcelain which returns empty output for clean repos
+	// This doesn't check upstream branches, just working tree status
+	output, err = repo.Status(context.Background(), nil)
+	if err != nil {
+		goto end
+	}
+
+	// If output is non-empty, repo has changes
+	isDirty = len(strings.TrimSpace(output)) > 0
+
+end:
+	return isDirty, err
 }

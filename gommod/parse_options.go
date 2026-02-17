@@ -13,17 +13,23 @@ func ParseOptions(cfgOpts *gomcfg.Options, cliutilOpts *cliutil.GlobalOptions) (
 	var globalOpts *cliutil.GlobalOptions
 
 	// If cliutilOpts provided, use it directly (preserves all flags like --force, --dry-run)
-	if cliutilOpts != nil {
-		globalOpts = cliutilOpts
-	} else {
-		// Otherwise create new GlobalOptions from config values
-		globalOpts, err = cliutil.NewGlobalOptions(cliutil.GlobalOptionsArgs{
-			Quiet:     &cfgOpts.Quiet,
-			Verbosity: &cfgOpts.Verbosity,
-		})
+	globalOpts = cliutilOpts
+	if globalOpts == nil {
+		// TODO: We need to provide a cliutil.ParseGlobalOptions() that does not require
+		//   this validation dance
+		var verbosity cliutil.Verbosity
+		var v *int
+		verbosity, err = cliutil.ParseVerbosity(cfgOpts.Verbosity)
 		if err != nil {
 			goto end
 		}
+		v = new(int)
+		*v = int(verbosity)
+		// Otherwise create new GlobalOptions from config values
+		globalOpts = cliutil.NewGlobalOptions(cliutil.GlobalOptionsArgs{
+			Quiet:     &cfgOpts.Quiet,
+			Verbosity: v,
+		})
 	}
 
 	opts = gomion.NewOptions(gomion.OptionsArgs{

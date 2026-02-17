@@ -1,17 +1,103 @@
 package gomtui
 
 import (
+	"fmt"
+	"log/slog"
+	"strconv"
+
+	"github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
 
 var lipglossStyle = lipgloss.NewStyle()
 
-func reuseLipglossStyle() lipgloss.Style {
-	return lipglossStyle
-}
 func styleWithRGBColor(color RGBColor) lipgloss.Style {
 	return lipglossStyle.Foreground(lipgloss.Color(color))
 }
 func renderRGBColor[T ~string](content T, color RGBColor) string {
 	return styleWithRGBColor(color).Render(string(content))
+}
+
+func teaMsgAttrs(msg tea.Msg) (attr slog.Attr) {
+	km, ok := msg.(tea.KeyMsg)
+	if !ok {
+		attr = slog.String("msg_type", fmt.Sprintf("%T", msg))
+		goto end
+	}
+	attr = slog.String("key_msg", km.String())
+end:
+	return attr
+}
+
+func appendCmd(cmds []tea.Cmd, cmd tea.Cmd) []tea.Cmd {
+	if cmd == nil {
+		goto end
+	}
+	if len(cmds) == 0 {
+		cmds = []tea.Cmd{cmd}
+		goto end
+	}
+	cmds = append(cmds, cmd)
+end:
+	return cmds
+}
+
+// toWords converts integers 0..1000 into English words in Title Case.
+// Examples:
+//
+//	7   -> "Seven"
+//	99  -> "Ninety Nine"
+//	305 -> "Three Hundred Five"
+//	1000-> "One Thousand"
+//
+// For values outside 0..1000, it returns strconv.Itoa(n).
+func toWords(n int) string {
+	if n < 0 || n > 1000 {
+		return strconv.Itoa(n)
+	}
+	if n == 0 {
+		return "Zero"
+	}
+	if n == 1000 {
+		return "One Thousand"
+	}
+
+	ones := []string{
+		"", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+	}
+	teens := []string{
+		"Ten", "Eleven", "Twelve", "Thirteen", "Fourteen",
+		"Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen",
+	}
+	tens := []string{
+		"", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety",
+	}
+
+	parts := make([]string, 0, 4)
+
+	if n >= 100 {
+		h := n / 100
+		parts = append(parts, ones[h], "Hundred")
+		n = n % 100
+	}
+
+	if n >= 20 {
+		t := n / 10
+		parts = append(parts, tens[t])
+		n = n % 10
+		if n > 0 {
+			parts = append(parts, ones[n])
+		}
+	} else if n >= 10 {
+		parts = append(parts, teens[n-10])
+	} else if n > 0 {
+		parts = append(parts, ones[n])
+	}
+
+	// join with single spaces (no deps)
+	out := parts[0]
+	for i := 1; i < len(parts); i++ {
+		out += " " + parts[i]
+	}
+	return out
 }

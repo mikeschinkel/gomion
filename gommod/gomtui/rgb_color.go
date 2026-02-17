@@ -10,4 +10,5 @@ const (
 	WhiteColor  RGBColor = "#ffffff"
 	SilverColor RGBColor = "#c0c0c0"
 	CyanColor   RGBColor = "#00ffff" // Cyan for focused pane border
+	OrangeColor RGBColor = "#ff8800" // Orange for exclude intent
 )

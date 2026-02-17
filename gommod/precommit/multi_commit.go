@@ -20,8 +20,8 @@ func RunMultiCommitFlow(ctx context.Context, args MultiCommitFlowArgs) (groups [
 	var repo *gitutils.Repo
 	var stagedFiles []dt.RelFilepath
 
-	// Open repo and get staged files
-	repo, err = gitutils.Open(args.ModuleDir)
+	// OpenRepo repo and get staged files
+	repo, err = gitutils.OpenRepo(args.ModuleDir)
 	if err != nil {
 		goto end
 	}

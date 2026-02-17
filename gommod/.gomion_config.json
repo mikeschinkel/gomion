@@ -1,0 +1,12 @@
+{
+  "$schema": "https://somion.github.io/schemas/v1/root-schema.json",
+  "version": 1,
+  "scan_dirs": [
+    "~/Projects/go-pkgs",
+    "~/Projects/xmlui"
+  ],
+  "module_specs": [
+    "github.com/mikeschinkel/go-*",
+    "github.com/xmlui-org/*"
+  ]
+}

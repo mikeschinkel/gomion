@@ -87,15 +87,15 @@ func Plan(startDir string, args PlanArgs) (result *PlanResult, err error) {
 
 	// Collect up all go.mod file names found in repo dirs to scan
 	goModFiles, err = FindGoModFiles[dt.Filepath](FindGoModFilesArgs{
-		DirPaths:       repoDirsToScan,
-		Config:         args.Config,
-		ContinueOnErr:  false,
-		SilenceErrs:    false,
-		SkipBehavior:   SkipUnmanaged,
-		MatchBehavior:  dtx.CollectOnMatch,
-		ParseEntryFunc: nil,
-		Logger:         args.Logger,
-		Writer:         args.Writer,
+		DirPaths:          repoDirsToScan,
+		Config:            args.Config,
+		ContinueOnErr:     false,
+		SilenceErrs:       false,
+		IncludeCleanRepos: true, // Include all repos for planning operations
+		MatchBehavior:     dtx.CollectOnMatch,
+		ParseEntryFunc:    nil,
+		Logger:            args.Logger,
+		Writer:            args.Writer,
 	})
 	if err != nil {
 		goto end
@@ -151,7 +151,7 @@ func loadPlanFile(file string) (files []dt.Filepath, err error) {
 		goto end
 	}
 	if !exists {
-		err = NewErr(dt.ErrFileNotExists, "filepath", file)
+		err = NewErr(dt.ErrFileNotExist, "filepath", file)
 	}
 	content, err = fp.ReadFile()
 	if err != nil {

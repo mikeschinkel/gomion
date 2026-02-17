@@ -1,0 +1,266 @@
+package goutils
+
+import (
+	"bufio"
+	"context"
+	"io"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mikeschinkel/go-dt"
+)
+
+// Verify runs verification tools on the specified modules in parallel.
+// Returns VerifyResult for the first module (current implementation supports one module).
+// The API accepts []dt.DirPath for future extension to multiple modules.
+func Verify(args VerifyArgs) (result VerifyResult, err error) {
+	var tools []string
+	var moduleDir dt.DirPath
+	var ctx context.Context
+
+	if len(args.Modules) == 0 {
+		err = NewErr(ErrVerification, ErrModuleNotFound, "reason", "no modules specified")
+		goto end
+	}
+
+	// Currently we only support verifying one module
+	moduleDir = args.Modules[0]
+
+	// Determine which tools to run
+	tools = args.Tools
+	if len(tools) == 0 {
+		tools = AllTools()
+	}
+
+	ctx = args.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	result = verifyModule(ctx, moduleDir, tools, args)
+
+end:
+	return result, err
+}
+
+// verifyModule runs verification tools on a single module.
+// "tidy" runs first (sequentially) since other tools depend on valid go.mod/go.sum.
+// Remaining tools run in parallel after tidy completes.
+func verifyModule(ctx context.Context, moduleDir dt.DirPath, tools []string, args VerifyArgs) (result VerifyResult) {
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var cancelOnce sync.Once
+	var failFastCtx context.Context
+	var failFastCancel context.CancelFunc
+	var tidyResult ToolResult
+	var parallelTools []string
+	var runTidy bool
+
+	result.Module = dt.RelDirPath(moduleDir)
+	result.StartedAt = time.Now()
+	result.Tools = make([]ToolResult, 0, len(tools))
+	result.AllPassed = true
+
+	// Create a cancellable context for fail-fast behavior
+	failFastCtx, failFastCancel = context.WithCancel(ctx)
+	defer failFastCancel()
+
+	// Separate tidy from parallel tools
+	for _, toolName := range tools {
+		if toolName == "tidy" {
+			runTidy = true
+		} else {
+			parallelTools = append(parallelTools, toolName)
+		}
+	}
+
+	// Run tidy FIRST (sequentially) - other tools depend on valid go.mod/go.sum
+	if runTidy {
+		runnerArgs := ToolRunnerArgs{
+			Timeout:      args.Timeout,
+			OnOutputLine: args.OnOutputLine,
+		}
+
+		tidyResult = runTool(failFastCtx, "tidy", moduleDir, runnerArgs)
+		result.Tools = append(result.Tools, tidyResult)
+
+		// Send progress update if callback provided
+		if args.OnProgress != nil {
+			args.OnProgress(tidyResult)
+		}
+
+		if tidyResult.Status == StatusFailed {
+			result.AllPassed = false
+			// If fail-fast, skip remaining tools
+			if args.FailFast {
+				result.FinishedAt = time.Now()
+				result.Duration = result.FinishedAt.Sub(result.StartedAt)
+				return result
+			}
+		}
+	}
+
+	// No parallel tools to run
+	if len(parallelTools) == 0 {
+		result.FinishedAt = time.Now()
+		result.Duration = result.FinishedAt.Sub(result.StartedAt)
+		return result
+	}
+
+	// Channel to collect results from parallel tools
+	resultsChan := make(chan ToolResult, len(parallelTools))
+
+	// Launch remaining tools in parallel
+	for _, toolName := range parallelTools {
+		wg.Add(1)
+		go func(name string) {
+			defer wg.Done()
+
+			var toolResult ToolResult
+			var runnerArgs ToolRunnerArgs
+
+			runnerArgs = ToolRunnerArgs{
+				TestFlags:    args.TestFlags,
+				Timeout:      args.Timeout,
+				LintVersion:  args.LintVersion,
+				OnOutputLine: args.OnOutputLine,
+			}
+
+			// Use lint-specific timeout if provided
+			if name == "lint" && args.LintTimeout > 0 {
+				runnerArgs.Timeout = args.LintTimeout
+			}
+
+			toolResult = runTool(failFastCtx, name, moduleDir, runnerArgs)
+
+			// Send progress update if callback provided
+			if args.OnProgress != nil {
+				args.OnProgress(toolResult)
+			}
+
+			// If fail-fast and this tool failed, cancel remaining tools
+			if args.FailFast && toolResult.Status == StatusFailed {
+				cancelOnce.Do(failFastCancel)
+			}
+
+			resultsChan <- toolResult
+		}(toolName)
+	}
+
+	// Wait for all parallel tools to complete
+	go func() {
+		wg.Wait()
+		close(resultsChan)
+	}()
+
+	// Collect results from parallel tools
+	for toolResult := range resultsChan {
+		mu.Lock()
+		result.Tools = append(result.Tools, toolResult)
+		if toolResult.Status == StatusFailed {
+			result.AllPassed = false
+		}
+		mu.Unlock()
+	}
+
+	result.FinishedAt = time.Now()
+	result.Duration = result.FinishedAt.Sub(result.StartedAt)
+
+	return result
+}
+
+// runTool dispatches to the appropriate tool runner
+func runTool(ctx context.Context, name string, moduleDir dt.DirPath, args ToolRunnerArgs) (result ToolResult) {
+	switch name {
+	case "tidy":
+		result = RunTidy(ctx, moduleDir, args)
+	case "vet":
+		result = RunVet(ctx, moduleDir, args)
+	case "test":
+		result = RunGoTest(ctx, moduleDir, args)
+	case "lint":
+		result = RunLint(ctx, moduleDir, args)
+	default:
+		result = ToolResult{
+			Name:   name,
+			Status: StatusSkipped,
+			Error:  NewErr(ErrVerification, ErrToolNotFound, "tool", name),
+			Output: "unknown tool: " + name,
+		}
+	}
+	return result
+}
+
+// VerifyModule is a convenience function to verify a single module with default options
+func VerifyModule(ctx context.Context, moduleDir dt.DirPath) (result VerifyResult, err error) {
+	return Verify(VerifyArgs{
+		Modules: []dt.DirPath{moduleDir},
+		Ctx:     ctx,
+	})
+}
+
+// VerifyModuleWithTools verifies a single module with specific tools
+func VerifyModuleWithTools(ctx context.Context, moduleDir dt.DirPath, tools []string) (result VerifyResult, err error) {
+	return Verify(VerifyArgs{
+		Modules: []dt.DirPath{moduleDir},
+		Tools:   tools,
+		Ctx:     ctx,
+	})
+}
+
+// runCommandWithStreaming runs a command, streaming output line-by-line via callback.
+// Returns the combined output string and any error from cmd.Wait().
+func runCommandWithStreaming(cmd *exec.Cmd, toolName string, onOutputLine func(string, string)) (output string, err error) {
+	var stdoutPipe io.ReadCloser
+	var stderrPipe io.ReadCloser
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var sb strings.Builder
+
+	stdoutPipe, err = cmd.StdoutPipe()
+	if err != nil {
+		goto end
+	}
+
+	stderrPipe, err = cmd.StderrPipe()
+	if err != nil {
+		goto end
+	}
+
+	err = cmd.Start()
+	if err != nil {
+		goto end
+	}
+
+	// Read stdout and stderr concurrently
+	wg.Add(2)
+	go scanPipe(&wg, &mu, &sb, stdoutPipe, toolName, onOutputLine)
+	go scanPipe(&wg, &mu, &sb, stderrPipe, toolName, onOutputLine)
+
+	// Wait for scanners to finish before calling cmd.Wait()
+	wg.Wait()
+
+	err = cmd.Wait()
+	output = sb.String()
+
+end:
+	return output, err
+}
+
+// scanPipe reads lines from a pipe and appends them to the builder, calling the callback for each line
+func scanPipe(wg *sync.WaitGroup, mu *sync.Mutex, sb *strings.Builder, pipe io.ReadCloser, toolName string, onOutputLine func(string, string)) {
+	defer wg.Done()
+	scanner := bufio.NewScanner(pipe)
+	for scanner.Scan() {
+		line := scanner.Text()
+		mu.Lock()
+		sb.WriteString(line)
+		sb.WriteString("\n")
+		mu.Unlock()
+		if onOutputLine != nil {
+			onOutputLine(toolName, line)
+		}
+	}
+}

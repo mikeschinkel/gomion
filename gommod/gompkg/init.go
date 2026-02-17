@@ -66,15 +66,15 @@ func Init(args InitArgs) (result *InitReposResult, err error) {
 		fallthrough
 	default: // dp != ""
 		goModFiles, err = FindGoModFiles[dt.Filepath](FindGoModFilesArgs{
-			DirPaths:       []dt.DirPath{dp},
-			ContinueOnErr:  true,
-			SilenceErrs:    false,
-			SkipBehavior:   SkipUnmanaged,
-			MatchBehavior:  dtx.WriteOnMatch,
-			Config:         args.Config,
-			Logger:         args.Logger,
-			Writer:         args.Writer,
-			ParseEntryFunc: nil,
+			DirPaths:          []dt.DirPath{dp},
+			ContinueOnErr:     true,
+			SilenceErrs:       false,
+			IncludeCleanRepos: true, // Include all repos for init operations
+			MatchBehavior:     dtx.WriteOnMatch,
+			Config:            args.Config,
+			Logger:            args.Logger,
+			Writer:            args.Writer,
+			ParseEntryFunc:    nil,
 		})
 		if err != nil {
 			goto end
@@ -106,7 +106,7 @@ func loadInitFile(fp dt.Filepath) (files []dt.Filepath, err error) {
 		goto end
 	}
 	if !exists {
-		err = NewErr(dt.ErrFileNotExists, "filepath", fp)
+		err = NewErr(dt.ErrFileNotExist, "filepath", fp)
 	}
 	content, err = fp.ReadFile()
 	if err != nil {

@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/mikeschinkel/go-cfgstore"
 	"github.com/mikeschinkel/go-dt"
+	"github.com/mikeschinkel/go-dt/dtx"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 )
 
@@ -106,7 +108,7 @@ func (store CandidateStore) Save(cc *CommitCandidate) (err error) {
 		ccId := cc.ID + ".json"
 		activeFile = dt.FilepathJoin(dp, ccId)
 		err = activeFile.Remove()
-		if cfgstore.NoFileOrDirErr(err) {
+		if dtx.NoFileOrDirErr(err) {
 			err = nil
 		}
 	}
@@ -229,7 +231,7 @@ func (store CandidateStore) Delete() (err error) {
 		goto end
 	}
 	err = activeFile.Remove()
-	if cfgstore.NoFileOrDirErr(err) {
+	if dtx.NoFileOrDirErr(err) {
 		err = nil
 	}
 	if err != nil {
@@ -239,7 +241,7 @@ func (store CandidateStore) Delete() (err error) {
 	// Try to remove from archive location
 	archiveFile = dt.FilepathJoin4(activeDir.Dir(), ArchivePath, activeDir.Base(), store.CandidateId)
 	err = archiveFile.Remove()
-	if cfgstore.NoFileOrDirErr(err) {
+	if dtx.NoFileOrDirErr(err) {
 		err = nil
 	}
 	if err != nil {
@@ -260,8 +262,13 @@ func DeleteCommitCandidate(modDir dt.DirPath, id dt.Identifier) (err error) {
 func ComputeStagingHash(stagedFiles []dt.RelFilepath) (hash string) {
 	h := sha256.New()
 
+	// Sort files for deterministic hash (map iteration order is random)
+	sorted := make([]dt.RelFilepath, len(stagedFiles))
+	copy(sorted, stagedFiles)
+	slices.Sort(sorted)
+
 	// Hash all staged file paths in sorted order
-	for _, file := range stagedFiles {
+	for _, file := range sorted {
 		h.Write([]byte(file))
 		h.Write([]byte("\n"))
 	}

@@ -1,5 +1,3 @@
-//go:build localtest
-
 package askai_test
 
 import (

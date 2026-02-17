@@ -5,6 +5,7 @@ package bubbletree
 type Node[T any] struct {
 	id               string
 	name             string
+	text             string // Text for display/data access (may differ from name for tree building)
 	data             T
 	children         []*Node[T]
 	parent           *Node[T]
@@ -42,6 +43,25 @@ func (n *Node[T]) IsRoot() bool {
 // Name returns the node's display name
 func (n *Node[T]) Name() string {
 	return n.name
+}
+
+// SetName sets the node's display name
+func (n *Node[T]) SetName(name string) {
+	n.name = name
+}
+
+// Text returns the node's text (used for data access)
+// Falls back to name if text is not set
+func (n *Node[T]) Text() string {
+	if n.text != "" {
+		return n.text
+	}
+	return n.name
+}
+
+// SetText sets the node's text
+func (n *Node[T]) SetText(text string) {
+	n.text = text
 }
 
 // Data returns the node's payload
@@ -138,10 +158,40 @@ func (n *Node[T]) RemoveChild(id string) bool {
 			// Remove by slicing
 			n.children = append(n.children[:i], n.children[i+1:]...)
 			child.parent = nil
+			// Invalidate cached hasGrandChildren
+			n.hasGrandChildren = nil
 			return true
 		}
 	}
 	return false
+}
+
+// InsertChildSorted inserts a child node in sorted order by name.
+// Uses the provided less function to determine order.
+// If less is nil, sorts alphabetically by name.
+func (n *Node[T]) InsertChildSorted(child *Node[T], less func(a, b *Node[T]) bool) {
+	child.parent = n
+
+	if less == nil {
+		less = func(a, b *Node[T]) bool {
+			return a.name < b.name
+		}
+	}
+
+	// Find insertion point
+	insertIdx := len(n.children)
+	for i, existing := range n.children {
+		if less(child, existing) {
+			insertIdx = i
+			break
+		}
+	}
+
+	// Insert at position
+	n.children = append(n.children[:insertIdx], append([]*Node[T]{child}, n.children[insertIdx:]...)...)
+
+	// Invalidate cached hasGrandChildren
+	n.hasGrandChildren = nil
 }
 
 // FindByID recursively searches for a node by ID in this subtree

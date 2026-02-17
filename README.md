@@ -9,6 +9,7 @@
 
 ---
 
+
 ## What is Gomion?
 
 Gomion is a CLI tool that solves daily friction in Go development across multiple repositories and modules. It replaces repetitive Makefiles, manages multi-repo workflows where `go.work` alone isn't enough, and consolidates scattered tools into one discoverable place.
@@ -83,6 +84,117 @@ Automate the manual multi-repo release workflow:
 
 See [ROADMAP.md](ROADMAP.md) for details.
 
+## TUI Keyboard Shortcuts
+
+The `gomion commit` command launches a TUI with three views for managing commits. Navigation flows: **Commit Targets → File Intent → Batch Assignment**.
+
+### Global Keys
+
+| Key | Action |
+|-----|--------|
+| `Esc` | Go back / Exit view |
+| `Tab` | Cycle focus between panes |
+| `?` | Show help |
+| `q` | Quit application |
+
+### 1. Commit Target View
+
+Select which module to commit from the dependency tree.
+
+| Key | Action |
+|-----|--------|
+| `↑/↓` or `k/j` | Navigate modules |
+| `Enter` | Select module → File Intent view |
+| `Esc` | Exit |
+
+### 2. File Intent View
+
+Assign intent to each changed file (commit, omit, ignore, exclude).
+
+| Key | Action |
+|-----|--------|
+| `↑/↓` or `k/j` | Navigate files |
+| `Tab` / `Shift+Tab` | Switch between tree and diff panes |
+| `c` | Mark file for **commit** |
+| `o` | **Omit** file from commit |
+| `i` | Add to `.gitignore` |
+| `x` | Add to `.git/info/exclude` |
+| `r` | **Review commits** → Batch Assignment view |
+| `Ctrl+S` | Save commit plan |
+| `Alt+A` | Apply ignore/exclude patterns |
+| `Esc` | Back to Commit Targets |
+
+### 3. Batch Assignment View
+
+Assign change blocks to commit groups (for splitting changes into multiple commits).
+
+#### Navigation
+
+| Key | Action |
+|-----|--------|
+| `Tab` | Cycle focus (tree ↔ code pane) |
+| `Alt+T` | Toggle layout (full view ↔ code only) |
+| `t` | Toggle view mode (file-first ↔ commit-first) |
+| `Esc` | Back to File Intent |
+
+#### Tree Pane (when focused)
+
+| Key | Action |
+|-----|--------|
+| `↑/↓` or `k/j` | Move up/down |
+| `→/l/Enter` | Expand node |
+| `←/h` | Collapse node |
+
+#### Code Pane (when focused)
+
+**Navigation:**
+
+| Key | Action |
+|-----|--------|
+| `↑/↓` or `k/j` | Move cursor up/down |
+| `←/h` / `→/l` | Scroll left/right |
+| `PgUp` / `Ctrl+B/U` | Page up |
+| `PgDn` / `Ctrl+F/D` | Page down |
+| `g` / `Cmd+↑` | Go to top |
+| `G` / `Cmd+↓` | Go to bottom |
+| `Home` / `End` | Jump to start/end of line |
+
+**Selection:**
+
+| Key | Action |
+|-----|--------|
+| `Shift+↑/↓` | Extend selection up/down |
+| `Ctrl+A` | Cycle selection: line → block → all blocks → clear |
+
+**Line Assignment** (assigns cursor line or Shift+arrow selection):
+
+| Key | Action |
+|-----|--------|
+| `1`-`8` | Assign line(s) to commit group 1-8 |
+| `0` | Unassign line(s) |
+
+**Block Assignment** (assigns entire current change block):
+
+| Key | Action |
+|-----|--------|
+| `Alt+1` - `Alt+8` | Assign block to commit group 1-8 |
+| `Alt+0` | Unassign block |
+
+**Double-Tap for File-Level Assignment** (all blocks in current file):
+
+| Key | Action |
+|-----|--------|
+| `Alt+n` twice | First tap assigns block, second tap assigns ALL blocks in file to group n |
+| `Alt+0` twice | First tap unassigns block, second tap clears ALL assignments in file |
+
+#### Actions
+
+| Key | Action |
+|-----|--------|
+| `A` | Ask AI for commit grouping suggestions |
+| `Alt+A` | Switch between batches |
+| `n` | Create new commit group |
+
 ## Installation
 
 _Installation instructions will be added once initial release is available._
@@ -103,12 +215,18 @@ Go workspace with three modules:
 - **`gommod/`** — Core library (importable by other tools)
 - **`test/`** — Test module (avoids circular dependencies)
 
+## Mission
+
+Gomion streamlines commit and release workflows for Go developers managing multiple interdependent modules across repos—whether working solo or on a team.
+
+## Vision
+
+A world where Go developers can build and maintain portfolios of truly reusable modules without the friction that currently pushes everyone toward monorepos and copy-paste.
+
 ## Documentation
 
 - **[ROADMAP.md](ROADMAP.md)** — Planned features and status
 - **[CLAUDE.md](CLAUDE.md)** — Architectural guide for AI-assisted development
-- **[DONE.md](DONE.md)** — Recently completed work
-- **[PERFORMANCE.md](PERFORMANCE.md)** — BubbleTea performance patterns
 - **[LICENSE](LICENSE)** — Apache License 2.0
 
 ## Contributing
