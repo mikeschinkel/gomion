@@ -46,6 +46,11 @@ type Module struct {
 	// Parsed structure (from gompkg)
 	modfile *modfile.File // Parsed go.mod structure
 	loaded  bool          // Whether Load() has been called
+
+	// Production imports cache (lazy-loaded)
+	productionImports       *ProductionImports
+	productionImportsErr    error
+	productionImportsLoaded bool
 }
 
 func NewModule(goModPath dt.Filepath) *Module {
@@ -175,6 +180,36 @@ func (m *Module) chkLoaded(funcName string) {
 	if !m.loaded {
 		panic(fmt.Sprintf("%s() called before Load()", funcName))
 	}
+}
+
+// ProductionImports returns the cached production imports for this module.
+// Scans non-test .go files on first call and caches the result.
+func (m *Module) ProductionImports() (pi *ProductionImports, err error) {
+	m.chkLoaded("ProductionImports")
+	if !m.productionImportsLoaded {
+		m.productionImports, m.productionImportsErr = ScanProductionImports(m.Dir())
+		m.productionImportsLoaded = true
+	}
+	pi = m.productionImports
+	err = m.productionImportsErr
+	return pi, err
+}
+
+// IsProductionRequire returns true if the given require is imported by
+// non-test source code. Returns true (conservative) if the import scan failed.
+func (m *Module) IsProductionRequire(req Require) (isProd bool) {
+	var pi *ProductionImports
+	var err error
+
+	pi, err = m.ProductionImports()
+	if err != nil {
+		// Conservative fallback: treat as production if scan failed
+		isProd = true
+		goto end
+	}
+	isProd = pi.RequiresModule(req.Path)
+end:
+	return isProd
 }
 
 // chkSetGraph panics if SetGraph() hasn't been called yet

@@ -2,6 +2,7 @@ package gompkg
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -46,7 +47,7 @@ end:
 // Plan handles the plan command. Is assumes a single repo to plan for and uses
 // scan_dirs from user config to decide where to scan for pontentially dependent
 // repositories.
-func Plan(startDir string, args PlanArgs) (result *PlanResult, err error) {
+func Plan(ctx context.Context, startDir string, args PlanArgs) (result *PlanResult, err error) {
 	var goModFiles []dt.Filepath
 	var graph *goutils.ModuleGraph
 	var repoDir dt.DirPath
@@ -86,7 +87,7 @@ func Plan(startDir string, args PlanArgs) (result *PlanResult, err error) {
 	}
 
 	// Collect up all go.mod file names found in repo dirs to scan
-	goModFiles, err = FindGoModFiles[dt.Filepath](FindGoModFilesArgs{
+	goModFiles, err = FindGoModFiles[dt.Filepath](ctx, FindGoModFilesArgs{
 		DirPaths:          repoDirsToScan,
 		Config:            args.Config,
 		ContinueOnErr:     false,

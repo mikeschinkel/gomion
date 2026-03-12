@@ -10,7 +10,7 @@ import (
 
 // TestSignalsResult contains test change analysis results
 type TestSignalsResult struct {
-	VerdictType    VerdictType
+	Finding        FindingType
 	NewTests       []string // Newly added test functions
 	ModifiedTests  []string // Changed test functions
 	RemovedTests   []string // Deleted test functions
@@ -25,7 +25,7 @@ func AnalyzeTestSignals(ctx context.Context, baseline, staged dt.DirPath) (resul
 	// TODO: Implement using go/parser to find *_test.go files and test functions
 	// For now, return a skeleton result
 	result = TestSignalsResult{
-		VerdictType:    VerdictUnknown,
+		Finding:        FindingUnknown,
 		NewTests:       []string{},
 		ModifiedTests:  []string{},
 		RemovedTests:   []string{},
@@ -57,7 +57,7 @@ func (r TestSignalsResult) formatAsMarkdown() string {
 	var b strings.Builder
 
 	b.WriteString("## Test Analysis\n\n")
-	dtx.Fprintf(&b, "**Verdict:** %s\n\n", r.VerdictType)
+	dtx.Fprintf(&b, "**Verdict:** %s\n\n", r.Finding)
 
 	if len(r.NewTests) > 0 {
 		b.WriteString("### New Tests\n")
@@ -107,7 +107,7 @@ func (r TestSignalsResult) formatAsANSI() string {
 	)
 
 	dtx.Fprintf(&b, "%s%sTest Analysis%s\n\n", bold, cyan, reset)
-	dtx.Fprintf(&b, "Verdict: %s%s%s\n\n", yellow, r.VerdictType, reset)
+	dtx.Fprintf(&b, "Verdict: %s%s%s\n\n", yellow, r.Finding, reset)
 
 	if len(r.NewTests) > 0 {
 		dtx.Fprintf(&b, "%s%sNew Tests:%s\n", bold, green, reset)
@@ -144,7 +144,7 @@ func (r TestSignalsResult) formatAsPlainText() string {
 	var b strings.Builder
 
 	b.WriteString("Test Analysis\n\n")
-	dtx.Fprintf(&b, "Verdict: %s\n\n", r.VerdictType)
+	dtx.Fprintf(&b, "Verdict: %s\n\n", r.Finding)
 
 	if len(r.NewTests) > 0 {
 		b.WriteString("New Tests:\n")

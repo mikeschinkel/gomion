@@ -44,11 +44,24 @@ type CommitPlanV1 struct {
 
 	Filesets []PlanFilesetV1 `json:"filesets"`
 
-	// CommitReview holds commit review data (optional, not present in basic file intent mode)
-	CommitReview *CommitReviewDataV1 `json:"commit_review,omitempty"`
+	// CommitReviews holds per-module commit review data (optional, not present in basic file intent mode)
+	CommitReviews []CommitReviewDataV1 `json:"commit_reviews,omitempty"`
 
 	// VerificationState tracks per-module verification results
 	VerificationState map[string]*VerificationStateV1 `json:"verification_state,omitempty"`
+
+	// TaggingState tracks per-module tagging annotations (breaking/non-breaking per commit)
+	TaggingState map[string]*TaggingStateV1 `json:"tagging_state,omitempty"`
+}
+
+// TaggingStateV1 tracks tagging annotations for a module
+type TaggingStateV1 struct {
+	// ModulePath is the relative path to the module (empty for repo root)
+	ModulePath string `json:"module_path"`
+
+	// Annotations maps commit hash to annotation string ("breaking" or "non-breaking").
+	// Commits without annotation (unknown) are omitted.
+	Annotations map[string]string `json:"annotations,omitempty"`
 }
 
 // VerificationStateV1 tracks the verification state for a module
@@ -229,7 +242,7 @@ func (cp *CommitPlanV1) assignToFileSets(files []gitutils.File) {
 	}
 
 	// Sort module paths by length descending (longest/most-specific first)
-	// This ensures we match nested modules correctly (e.g., "gommod/bubbledep/example" before "gommod")
+	// This ensures we match nested modules correctly (e.g., "gommod/teadep/example" before "gommod")
 	// Empty path ("") will be last and acts as catch-all for files not in any module
 	slices.SortFunc(modulePaths, func(a, b string) int {
 		if len(a) == len(b) {
@@ -414,7 +427,7 @@ func (cp *CommitPlanV1) loadFiles(ctx context.Context, repoRoot dt.DirPath) (fil
 	var repo *gitutils.Repo
 	var sm gitutils.FilesMap
 
-	repo, err = gitutils.OpenRepo(repoRoot)
+	repo, err = gitutils.OpenRepo(ctx, repoRoot)
 	if err != nil {
 		goto end
 	}

@@ -4,28 +4,28 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
-	"github.com/mikeschinkel/gomion/gommod/bubbletree"
+	"charm.land/lipgloss/v2"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
 )
 
 // BatchAssignmentNode is a type alias for clarity
-type BatchAssignmentNode = bubbletree.Node[BatchAssignmentNodeData]
+type BatchAssignmentNode = teatree.Node[BatchAssignmentNodeData]
 
-// BatchAssignmentNodeProvider implements bubbletree.NodeProvider for BatchAssignmentNodeData
+// BatchAssignmentNodeProvider implements teatree.NodeProvider for BatchAssignmentNodeData
 type BatchAssignmentNodeProvider struct {
-	bubbletree.NodeProvider[BatchAssignmentNodeData]
-	review   *gompkg.CommitReview
-	viewMode gompkg.ReviewViewMode
+	teatree.NodeProvider[BatchAssignmentNodeData]
+	review *gompkg.CommitReview
+	colors GomionColors
 }
 
 // NewBatchAssignmentNodeProvider creates a new batch assignment node provider
-func NewBatchAssignmentNodeProvider(review *gompkg.CommitReview, viewMode gompkg.ReviewViewMode) *BatchAssignmentNodeProvider {
-	controls := bubbletree.TriangleExpanderControls
+func NewBatchAssignmentNodeProvider(review *gompkg.CommitReview, colors GomionColors) *BatchAssignmentNodeProvider {
+	controls := teatree.TriangleExpanderControls
 	return &BatchAssignmentNodeProvider{
-		NodeProvider: bubbletree.NewCompactNodeProvider[BatchAssignmentNodeData](controls),
+		NodeProvider: teatree.NewCompactNodeProvider[BatchAssignmentNodeData](controls),
 		review:       review,
-		viewMode:     viewMode,
+		colors:       colors,
 	}
 }
 
@@ -35,18 +35,32 @@ func (p *BatchAssignmentNodeProvider) Text(node *BatchAssignmentNode) string {
 }
 
 // Suffix returns the text to display after the node name.
-// For file nodes with divergent assignments, shows " ⟶ N" or " ⟶ N,M" with colored group numbers.
+// For file nodes with divergent assignments, shows " ⟶ N" or " ⟶ N,M" with
+// colored group numbers indicating where the file should be after reorg.
+// The node's own group is filtered out since it's not a "move" target.
 func (p *BatchAssignmentNodeProvider) Suffix(node *BatchAssignmentNode) string {
 	data := node.Data()
 	if data.Kind != BANodeFile || len(data.DivergentGroups) == 0 {
 		return ""
 	}
 
+	// Filter out the node's own group — those are "stay" groups, not "move" targets
+	var otherGroups []int
+	for _, gid := range data.DivergentGroups {
+		if gid != data.GroupID {
+			otherGroups = append(otherGroups, gid)
+		}
+	}
+
+	if len(otherGroups) == 0 {
+		return ""
+	}
+
 	// Build suffix with colored group numbers: " ⟶ 3" or " ⟶ 1,3"
 	var parts []string
-	for _, gid := range data.DivergentGroups {
-		color := CommitGroupColor(gid)
-		styled := lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Render(fmt.Sprintf("%d", gid))
+	for _, gid := range otherGroups {
+		c := p.colors.CommitGroupColor(gid)
+		styled := c.Foreground().Render(fmt.Sprintf("%d", gid))
 		parts = append(parts, styled)
 	}
 
@@ -60,19 +74,18 @@ func (p *BatchAssignmentNodeProvider) Icon(node *BatchAssignmentNode) string {
 }
 
 // Style returns the lipgloss style based on node type and focus state
-func (p *BatchAssignmentNodeProvider) Style(node *BatchAssignmentNode, tree *bubbletree.Tree[BatchAssignmentNodeData]) lipgloss.Style {
+func (p *BatchAssignmentNodeProvider) Style(node *BatchAssignmentNode, tree *teatree.Tree[BatchAssignmentNodeData]) lipgloss.Style {
 	data := node.Data()
 	var style lipgloss.Style
 
 	switch data.Kind {
 	case BANodeCommitGroup:
-		color := CommitGroupColor(data.GroupID)
-		style = styleWithRGBColor(color)
+		style = p.colors.CommitGroupColor(data.GroupID).Foreground()
 	case BANodeDirectory:
-		style = lipgloss.NewStyle().Foreground(lipgloss.Color("#87CEEB"))
+		style = p.colors.DirectoryNode.Foreground()
 	case BANodeFile:
 		// Bright green - files are marked for commit (like FileIntentUI)
-		style = lipgloss.NewStyle().Foreground(lipgloss.Color("#00FF7F"))
+		style = p.colors.FileNode.Foreground()
 	default:
 		style = lipgloss.NewStyle()
 	}
@@ -82,19 +95,4 @@ func (p *BatchAssignmentNodeProvider) Style(node *BatchAssignmentNode, tree *bub
 	}
 
 	return style
-}
-
-// CommitGroupColor returns a color for the given commit group ID
-func CommitGroupColor(groupID int) RGBColor {
-	colors := []RGBColor{
-		"#FF7F50", // Coral
-		"#87CEEB", // Sky Blue
-		"#90EE90", // Light Green
-		"#FFDAB9", // Peach
-		"#DDA0DD", // Plum
-		"#FFFF66", // Yellow
-		"#AFEEEE", // Pale Turquoise
-		"#FFB6C1", // Light Pink
-	}
-	return colors[groupID%len(colors)]
 }

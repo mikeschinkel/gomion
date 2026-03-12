@@ -81,7 +81,7 @@ type findGoModResultType interface {
 	dt.Filepath | dt.RelFilepath | dt.DirPath | dt.EntryPath | dt.PathSegments
 }
 
-func FindGoModFiles[P findGoModResultType](args FindGoModFilesArgs) (files []P, err error) {
+func FindGoModFiles[P findGoModResultType](ctx context.Context, args FindGoModFilesArgs) (files []P, err error) {
 	var errs []error
 
 	if args.DirPaths == nil {
@@ -89,7 +89,7 @@ func FindGoModFiles[P findGoModResultType](args FindGoModFilesArgs) (files []P, 
 	}
 	for _, dp := range args.DirPaths {
 		var results []P
-		results, err = findGoModFiles[P](dp, args)
+		results, err = findGoModFiles[P](ctx, dp, args)
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -111,7 +111,7 @@ end:
 	return files, err
 }
 
-func findGoModFiles[P findGoModResultType](dp dt.DirPath, args FindGoModFilesArgs) (paths []P, err error) {
+func findGoModFiles[P findGoModResultType](ctx context.Context, dp dt.DirPath, args FindGoModFilesArgs) (paths []P, err error) {
 	repoDirtyCache := make(map[dt.DirPath]bool)
 	errs := make([]error, 0)
 	skipdirFunc := func(root dt.DirPath, de *dt.DirEntry) (skip bool) {
@@ -123,7 +123,7 @@ func findGoModFiles[P findGoModResultType](dp dt.DirPath, args FindGoModFilesArg
 		return skip
 	}
 	skipEntryFunc := func(root dt.DirPath, de *dt.DirEntry) (skip bool) {
-		return maybeSkipEntry(root, de, repoDirtyCache, &errs, args)
+		return maybeSkipEntry(ctx, root, de, repoDirtyCache, &errs, args)
 	}
 	scanner := dtx.NewDirPathScanner(dp, dtx.DirPathScannerArgs{
 		ContinueOnErr:  args.ContinueOnErr,
@@ -153,7 +153,7 @@ end:
 	return paths, err
 }
 
-func maybeSkipEntry(root dt.DirPath, de *dt.DirEntry, repoDirtyCache map[dt.DirPath]bool, errs *[]error, args FindGoModFilesArgs) (skip bool) {
+func maybeSkipEntry(ctx context.Context, root dt.DirPath, de *dt.DirEntry, repoDirtyCache map[dt.DirPath]bool, errs *[]error, args FindGoModFilesArgs) (skip bool) {
 	var moduleDir dt.DirPath
 	var repoRoot dt.DirPath
 	var cached bool
@@ -203,7 +203,7 @@ func maybeSkipEntry(root dt.DirPath, de *dt.DirEntry, repoDirtyCache map[dt.DirP
 	isDirty, cached = repoDirtyCache[repoRoot]
 	if !cached {
 		// Check git status to see if repo has uncommitted changes
-		isDirty, err = isRepoDirty(repoRoot)
+		isDirty, err = isRepoDirty(ctx, repoRoot)
 		if err != nil {
 			err = NewErr(ErrFailedToCheckGitStatus, repoRoot.ErrKV(), err)
 			*errs = append(*errs, err)
@@ -230,18 +230,18 @@ end:
 // isRepoDirty checks if a git repository has uncommitted changes
 // Returns true if there are any uncommitted changes (staged, unstaged, or untracked files)
 // Uses git status --porcelain which doesn't check upstream branches
-func isRepoDirty(repoRoot dt.DirPath) (isDirty bool, err error) {
+func isRepoDirty(ctx context.Context, repoRoot dt.DirPath) (isDirty bool, err error) {
 	var repo *gitutils.Repo
 	var output string
 
-	repo, err = gitutils.OpenRepo(repoRoot)
+	repo, err = gitutils.OpenRepo(ctx, repoRoot)
 	if err != nil {
 		goto end
 	}
 
 	// Use git status --porcelain which returns empty output for clean repos
 	// This doesn't check upstream branches, just working tree status
-	output, err = repo.Status(context.Background(), nil)
+	output, err = repo.Status(ctx, nil)
 	if err != nil {
 		goto end
 	}

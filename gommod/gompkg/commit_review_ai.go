@@ -460,23 +460,26 @@ end:
 // batchID is the unique batch identifier, recNumber is the sequential recommendation number (1, 2, 3...).
 func RecommendationToBatch(rec *CommitRecommendation, batchID int, recNumber int) *CommitBatch {
 	var groups []*CommitGroup
+	var fileAssignments []*FileAssignment
 	var i int
 	var g RecommendedGroup
-	var assignments []*FileAssignment
+	var label string
 
 	if rec == nil {
 		return nil
 	}
 
+	// Build flat file assignments and groups separately.
+	// Each file's block LineGroupIDs will assign it to its group when blocks are loaded.
+	fileAssignments = make([]*FileAssignment, 0)
 	groups = make([]*CommitGroup, len(rec.Groups))
 	for i, g = range rec.Groups {
-		// Create file assignments from the files in this group
-		assignments = make([]*FileAssignment, len(g.Files))
-		for j, filePath := range g.Files {
-			assignments[j] = &FileAssignment{
+		// Create file assignments at batch level (not nested in group)
+		for _, filePath := range g.Files {
+			fileAssignments = append(fileAssignments, &FileAssignment{
 				FilePath: filePath,
 				Blocks:   make([]*BlockAssignment, 0),
-			}
+			})
 		}
 
 		candidates := NewMessageCandidateSet()
@@ -484,23 +487,23 @@ func RecommendationToBatch(rec *CommitRecommendation, batchID int, recNumber int
 		mc := NewMessageCandidate(g.Name, "", GeneratedMessageSource)
 		candidates.Add(mc)
 		groups[i] = &CommitGroup{
-			ID:          g.ID,
-			Name:        g.Name,
-			Candidates:  candidates,
-			Assignments: assignments,
+			ID:         g.ID,
+			Name:       g.Name,
+			Candidates: candidates,
 		}
 	}
 
 	// Store a simple label - display formatting is handled by BatchListItem.Label()
-	label := fmt.Sprintf("Recommendation #%d", recNumber)
+	label = fmt.Sprintf("Recommendation #%d", recNumber)
 
 	return &CommitBatch{
-		ID:            batchID,
-		Source:        ClaudeSource,
-		ContextPrompt: "",
-		Label:         label,
-		Groups:        groups,
-		CreatedAt:     time.Now(),
+		ID:              batchID,
+		Source:          ClaudeSource,
+		ContextPrompt:   "",
+		Label:           label,
+		Groups:          groups,
+		FileAssignments: fileAssignments,
+		CreatedAt:       time.Now(),
 		RecommendationMeta: &RecommendationMeta{
 			RecommendationNumber: recNumber,
 			IsOneCommit:          rec.IsOneCommit,

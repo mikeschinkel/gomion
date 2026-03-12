@@ -67,3 +67,10 @@ var (
 	// ErrInvalidFileIntent indicates an invalid file intent value
 
 )
+
+// ErrInvalidCommitReview indicates the commit review data is invalid
+var ErrInvalidCommitReview = errors.New("invalid commit review")
+
+// ErrInvalidBatchSource indicates an invalid batch source value
+var ErrInvalidBatchSource = errors.New("invalid batch source")
+

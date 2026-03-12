@@ -4,7 +4,7 @@
 
 When the user presses Esc to exit the Batch Assignment UI while there are divergent assignments (files reassigned but not reorganized), show a confirmation dialog asking how to proceed.
 
-**Depends on:** `bubblemodal.ChoiceModel` (see `gommod/bubblemodal/PLAN-CHOICE-MODEL.md`)
+**Depends on:** `teamodal.ChoiceModel` (see `gommod/teamodal/PLAN-CHOICE-MODEL.md`)
 
 ## Bug Fixes (Part 1)
 
@@ -46,17 +46,17 @@ type BatchAssignmentModel struct {
     // ... existing fields ...
 
     // Exit confirmation modal (shown when exiting with divergent assignments)
-    exitConfirmModal bubblemodal.ChoiceModel
+    exitConfirmModal teamodal.ChoiceModel
 }
 ```
 
 #### Step 2: Initialize modal in constructor (NewBatchAssignmentModel or similar)
 
 ```go
-m.exitConfirmModal = bubblemodal.NewChoiceModal(&bubblemodal.ChoiceModelArgs{
+m.exitConfirmModal = teamodal.NewChoiceModal(&teamodal.ChoiceModelArgs{
     Title:   "Exit with Pending Changes",
     Message: "Some files have been reassigned but not reorganized.\nHow would you like to proceed?",
-    Options: []bubblemodal.ChoiceOption{
+    Options: []teamodal.ChoiceOption{
         {Label: "Reorganize & Exit", Hotkey: 'r', ID: "reorganize"},
         {Label: "Save & Exit", Hotkey: 's', ID: "save"},
         {Label: "Cancel", Hotkey: 0, ID: "cancel"},
@@ -98,7 +98,7 @@ case key.Matches(msg, m.Keys.Exit):
 Add to the message type switch in Update():
 
 ```go
-case bubblemodal.ChoiceSelectedMsg:
+case teamodal.ChoiceSelectedMsg:
     switch msg.OptionID {
     case "reorganize":
         // Reorganize tree, save, then exit
@@ -117,7 +117,7 @@ case bubblemodal.ChoiceSelectedMsg:
         // Stay in UI - do nothing
     }
 
-case bubblemodal.ChoiceCancelledMsg:
+case teamodal.ChoiceCancelledMsg:
     // Esc on modal - same as cancel, stay in UI
 ```
 
@@ -130,7 +130,7 @@ In the Update() function, before processing other messages, check if modal is op
 if m.exitConfirmModal.IsOpen() {
     var modalModel tea.Model
     modalModel, cmd = m.exitConfirmModal.Update(msg)
-    m.exitConfirmModal = modalModel.(bubblemodal.ChoiceModel)
+    m.exitConfirmModal = modalModel.(teamodal.ChoiceModel)
     cmds = appendCmd(cmds, cmd)
     // Don't process other keys while modal is open
     goto end
@@ -177,7 +177,7 @@ case tea.WindowSizeMsg:
 ## Summary of Changes
 
 1. **Bug fix:** Add `m.requestSaveCmd()` after `reorganizeTree()` in the Reorganize key handler
-2. **New field:** Add `exitConfirmModal bubblemodal.ChoiceModel` to BatchAssignmentModel
+2. **New field:** Add `exitConfirmModal teamodal.ChoiceModel` to BatchAssignmentModel
 3. **Exit handling:** Check for divergent assignments before exiting, show modal if present
 4. **Message handling:** Handle `ChoiceSelectedMsg` and `ChoiceCancelledMsg`
 5. **View rendering:** Overlay modal when open

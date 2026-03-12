@@ -1,11 +1,10 @@
 package gomtui
 
-import "github.com/charmbracelet/bubbles/key"
+import "charm.land/bubbles/v2/key"
 
 // AppKeyMap defines the key bindings for the application-level (global) keys
 type AppKeyMap struct {
 	Quit             key.Binding // q - quit at top level
-	ForceQuit        key.Binding // ctrl+c - emergency quit
 	RefreshData      key.Binding // ctrl+r - refresh caches
 	Help             key.Binding // ? - toggle help
 	Verify           key.Binding // v - run verification
@@ -16,12 +15,8 @@ type AppKeyMap struct {
 func DefaultAppKeyMap() AppKeyMap {
 	return AppKeyMap{
 		Quit: key.NewBinding(
-			key.WithKeys("q"),
+			key.WithKeys("q", "Q"),
 			key.WithHelp("q", "quit (at top level)"),
-		),
-		ForceQuit: key.NewBinding(
-			key.WithKeys("ctrl+c"),
-			key.WithHelp("ctrl+c", "force quit"),
 		),
 		RefreshData: key.NewBinding(
 			key.WithKeys("ctrl+r"),
@@ -32,7 +27,7 @@ func DefaultAppKeyMap() AppKeyMap {
 			key.WithHelp("?", "toggle help"),
 		),
 		Verify: key.NewBinding(
-			key.WithKeys("v"),
+			key.WithKeys("v", "V"),
 			key.WithHelp("v", "run verification"),
 		),
 		ViewVerification: key.NewBinding(

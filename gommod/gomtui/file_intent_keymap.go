@@ -1,8 +1,10 @@
 package gomtui
 
 import (
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
+	"strings"
+
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 )
 
@@ -48,36 +50,36 @@ func DefaultFileIntentKeyMap() FileIntentKeyMap {
 			key.WithHelp("alt+a", "apply ignore/exclude patterns"),
 		),
 		ReviewCommits: key.NewBinding(
-			key.WithKeys("r"),
+			key.WithKeys("r", "R"),
 			key.WithHelp("r", "review commits"),
 		),
 		Verify: key.NewBinding(
-			key.WithKeys("v"),
+			key.WithKeys("v", "V"),
 			key.WithHelp("v", "run verification"),
 		),
 
-		// FileIntent keys - bridge to byte constants
+		// FileIntent keys - bridge to byte constants (case-insensitive)
 		Commit: key.NewBinding(
-			key.WithKeys(string(gomion.CommitIntent)), // "c"
+			key.WithKeys(string(gomion.CommitIntent), strings.ToUpper(string(gomion.CommitIntent))),
 			key.WithHelp("c", "mark for commit"),
 		),
 		Omit: key.NewBinding(
-			key.WithKeys(string(gomion.OmitIntent)), // "o"
+			key.WithKeys(string(gomion.OmitIntent), strings.ToUpper(string(gomion.OmitIntent))),
 			key.WithHelp("o", "omit from commit"),
 		),
 		Ignore: key.NewBinding(
-			key.WithKeys(string(gomion.GitIgnoreIntent)), // "i"
+			key.WithKeys(string(gomion.GitIgnoreIntent), strings.ToUpper(string(gomion.GitIgnoreIntent))),
 			key.WithHelp("i", "add to .gitignore"),
 		),
 		Exclude: key.NewBinding(
-			key.WithKeys(string(gomion.GitExcludeIntent)), // "x"
+			key.WithKeys(string(gomion.GitExcludeIntent), strings.ToUpper(string(gomion.GitExcludeIntent))),
 			key.WithHelp("x", "add to .git/info/exclude"),
 		),
 	}
 }
 
 // IntentFromKeyMsg extracts a FileIntent from a key message if it matches an intent key
-func (k FileIntentKeyMap) IntentFromKeyMsg(msg tea.KeyMsg) (intent gomion.FileIntent, matched bool) {
+func (k FileIntentKeyMap) IntentFromKeyMsg(msg tea.KeyPressMsg) (intent gomion.FileIntent, matched bool) {
 	switch {
 	case key.Matches(msg, k.Commit):
 		return gomion.CommitIntent, true

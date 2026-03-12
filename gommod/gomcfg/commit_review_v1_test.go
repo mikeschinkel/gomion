@@ -12,9 +12,6 @@ import (
 func TestNewCommitReviewDataV1(t *testing.T) {
 	review := gomcfg.NewCommitReviewDataV1()
 
-	if review.ViewMode != "file_first" {
-		t.Errorf("ViewMode = %q, want %q", review.ViewMode, "file_first")
-	}
 	if review.ActiveBatchID != 0 {
 		t.Errorf("ActiveBatchID = %d, want 0", review.ActiveBatchID)
 	}
@@ -37,9 +34,8 @@ func TestCommitReviewDataV1_JSONRoundTrip(t *testing.T) {
 				ContextPrompt: "",
 				CommitGroups: []gomcfg.GroupV1{
 					{
-						ID:      1,
-						Name:    "Add feature",
-						Message: "feat: add new feature\n\nDetails here",
+						ID:   1,
+						Name: "Add feature",
 						Files: []gomcfg.FileAssignmentV1{
 							{
 								File:     "gommod/foo.go",
@@ -65,17 +61,15 @@ func TestCommitReviewDataV1_JSONRoundTrip(t *testing.T) {
 				ContextPrompt: "Group by feature area",
 				CommitGroups: []gomcfg.GroupV1{
 					{
-						ID:      1,
-						Name:    "Refactor utils",
-						Message: "refactor: clean up utils",
-						Files:   []gomcfg.FileAssignmentV1{},
+						ID:    1,
+						Name:  "Refactor utils",
+						Files: []gomcfg.FileAssignmentV1{},
 					},
 				},
 				CreatedAt: "2025-01-31T11:00:00Z",
 			},
 		},
 		ActiveBatchID: 1,
-		ViewMode:            "commit_first",
 	}
 
 	// Marshal to JSON
@@ -94,9 +88,6 @@ func TestCommitReviewDataV1_JSONRoundTrip(t *testing.T) {
 	// Compare
 	if loaded.ActiveBatchID != original.ActiveBatchID {
 		t.Errorf("ActiveBatchID = %d, want %d", loaded.ActiveBatchID, original.ActiveBatchID)
-	}
-	if loaded.ViewMode != original.ViewMode {
-		t.Errorf("ViewMode = %q, want %q", loaded.ViewMode, original.ViewMode)
 	}
 	if len(loaded.Batches) != len(original.Batches) {
 		t.Fatalf("Batches length = %d, want %d", len(loaded.Batches), len(original.Batches))
@@ -164,9 +155,6 @@ func TestCommitReviewDataV1_EmptyReview(t *testing.T) {
 		t.Fatalf("Failed to unmarshal empty review: %v", err)
 	}
 
-	if loaded.ViewMode != "file_first" {
-		t.Errorf("ViewMode = %q, want %q", loaded.ViewMode, "file_first")
-	}
 	if loaded.ActiveBatchID != 0 {
 		t.Errorf("ActiveBatchID = %d, want 0", loaded.ActiveBatchID)
 	}
@@ -176,8 +164,9 @@ func TestCommitReviewDataV1_EmptyReview(t *testing.T) {
 }
 
 func TestCommitReviewDataV1_EmbeddedInCommitPlanV1(t *testing.T) {
-	// Create a CommitPlanV1 with embedded CommitReview
+	// Create a CommitPlanV1 with per-module CommitReviews
 	review := gomcfg.CommitReviewDataV1{
+		ModulePath: "gommod",
 		Batches: []gomcfg.BatchV1{
 			{
 				ID:     1,
@@ -185,21 +174,19 @@ func TestCommitReviewDataV1_EmbeddedInCommitPlanV1(t *testing.T) {
 				Label:  "Test batch",
 				CommitGroups: []gomcfg.GroupV1{
 					{
-						ID:      1,
-						Name:    "Test group",
-						Message: "test: message",
-						Files:   []gomcfg.FileAssignmentV1{},
+						ID:    1,
+						Name:  "Test group",
+						Files: []gomcfg.FileAssignmentV1{},
 					},
 				},
 				CreatedAt: "2025-01-31T10:00:00Z",
 			},
 		},
 		ActiveBatchID: 1,
-		ViewMode:            "file_first",
 	}
 
 	plan := gomcfg.NewCommitPlanV1("/test/repo", gomcfg.CommitPlanV1Args{})
-	plan.CommitReview = &review
+	plan.CommitReviews = []gomcfg.CommitReviewDataV1{review}
 
 	// Marshal to JSON
 	data, err := json.MarshalIndent(plan, "", "  ")
@@ -214,37 +201,40 @@ func TestCommitReviewDataV1_EmbeddedInCommitPlanV1(t *testing.T) {
 		t.Fatalf("Failed to unmarshal plan with review: %v", err)
 	}
 
-	// Verify review is present
-	if loaded.CommitReview == nil {
-		t.Fatal("CommitReview should not be nil")
+	// Verify reviews are present
+	if len(loaded.CommitReviews) != 1 {
+		t.Fatalf("CommitReviews length = %d, want 1", len(loaded.CommitReviews))
 	}
-	if loaded.CommitReview.ActiveBatchID != 1 {
-		t.Errorf("CommitReview.ActiveBatchID = %d, want 1", loaded.CommitReview.ActiveBatchID)
+	if loaded.CommitReviews[0].ModulePath != "gommod" {
+		t.Errorf("CommitReviews[0].ModulePath = %q, want %q", loaded.CommitReviews[0].ModulePath, "gommod")
 	}
-	if len(loaded.CommitReview.Batches) != 1 {
-		t.Fatalf("CommitReview.Batches length = %d, want 1", len(loaded.CommitReview.Batches))
+	if loaded.CommitReviews[0].ActiveBatchID != 1 {
+		t.Errorf("CommitReviews[0].ActiveBatchID = %d, want 1", loaded.CommitReviews[0].ActiveBatchID)
+	}
+	if len(loaded.CommitReviews[0].Batches) != 1 {
+		t.Fatalf("CommitReviews[0].Batches length = %d, want 1", len(loaded.CommitReviews[0].Batches))
 	}
 }
 
-func TestCommitReviewDataV1_OmittedWhenNil(t *testing.T) {
-	// Create a CommitPlanV1 without CommitReview
+func TestCommitReviewDataV1_OmittedWhenEmpty(t *testing.T) {
+	// Create a CommitPlanV1 without CommitReviews
 	plan := gomcfg.NewCommitPlanV1("/test/repo", gomcfg.CommitPlanV1Args{})
 
 	// Marshal to JSON
 	data, err := json.Marshal(plan)
 	if err != nil {
-		t.Fatalf("Failed to marshal plan without review: %v", err)
+		t.Fatalf("Failed to marshal plan without reviews: %v", err)
 	}
 
-	// Verify "commit_review" is not in the JSON
+	// Verify "commit_reviews" is not in the JSON
 	var raw map[string]any
 	err = json.Unmarshal(data, &raw)
 	if err != nil {
 		t.Fatalf("Failed to unmarshal to map: %v", err)
 	}
 
-	if _, exists := raw["commit_review"]; exists {
-		t.Error("commit_review should not be present when nil")
+	if _, exists := raw["commit_reviews"]; exists {
+		t.Error("commit_reviews should not be present when empty")
 	}
 }
 
@@ -290,9 +280,8 @@ func TestParseCommitReview_RoundTrip(t *testing.T) {
 				Label:  "My approach",
 				CommitGroups: []gomcfg.GroupV1{
 					{
-						ID:      1,
-						Name:    "Feature",
-						Message: "feat: add feature",
+						ID:   1,
+						Name: "Feature",
 						Files: []gomcfg.FileAssignmentV1{
 							{
 								File:     "foo.go",
@@ -313,7 +302,6 @@ func TestParseCommitReview_RoundTrip(t *testing.T) {
 			},
 		},
 		ActiveBatchID: 1,
-		ViewMode:            "file_first",
 	}
 
 	repoRoot := dt.DirPath("/test/repo")
@@ -332,9 +320,6 @@ func TestParseCommitReview_RoundTrip(t *testing.T) {
 	if backToCfg.ActiveBatchID != cfg.ActiveBatchID {
 		t.Errorf("ActiveBatchID = %d, want %d", backToCfg.ActiveBatchID, cfg.ActiveBatchID)
 	}
-	if backToCfg.ViewMode != cfg.ViewMode {
-		t.Errorf("ViewMode = %q, want %q", backToCfg.ViewMode, cfg.ViewMode)
-	}
 	if len(backToCfg.Batches) != len(cfg.Batches) {
 		t.Fatalf("Batches length = %d, want %d", len(backToCfg.Batches), len(cfg.Batches))
 	}
@@ -352,8 +337,14 @@ func TestParseCommitReview_RoundTrip(t *testing.T) {
 		t.Errorf("Alternative.Label = %q, want %q", alt.Label, origAlt.Label)
 	}
 
-	// Check block details
-	block := alt.CommitGroups[0].Files[0].Blocks[0]
+	// Check block details (round-trip migrates group-level Files to batch-level FileAssignments)
+	if len(alt.FileAssignments) == 0 {
+		t.Fatal("FileAssignments should not be empty after round-trip")
+	}
+	if len(alt.FileAssignments[0].Blocks) == 0 {
+		t.Fatal("FileAssignments[0].Blocks should not be empty after round-trip")
+	}
+	block := alt.FileAssignments[0].Blocks[0]
 	origBlock := origAlt.CommitGroups[0].Files[0].Blocks[0]
 	if block.Index != origBlock.Index {
 		t.Errorf("Block.Index = %d, want %d", block.Index, origBlock.Index)
@@ -363,32 +354,6 @@ func TestParseCommitReview_RoundTrip(t *testing.T) {
 	}
 	if block.GroupID != origBlock.GroupID {
 		t.Errorf("Block.GroupID = %d, want %d", block.GroupID, origBlock.GroupID)
-	}
-}
-
-func TestParseViewMode(t *testing.T) {
-	tests := []struct {
-		input    string
-		wantMode string
-		wantErr  bool
-	}{
-		{"file_first", "file_first", false},
-		{"commit_first", "commit_first", false},
-		{"", "file_first", false}, // Default
-		{"invalid", "", true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			mode, err := gompkg.ParseViewMode(tt.input)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("ParseViewMode(%q) error = %v, wantErr %v", tt.input, err, tt.wantErr)
-				return
-			}
-			if !tt.wantErr && mode.String() != tt.wantMode {
-				t.Errorf("ParseViewMode(%q) = %q, want %q", tt.input, mode.String(), tt.wantMode)
-			}
-		})
 	}
 }
 

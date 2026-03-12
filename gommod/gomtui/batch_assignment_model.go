@@ -3,22 +3,26 @@ package gomtui
 import (
 	"context"
 	"fmt"
+	"image/color"
 	"log/slog"
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mikeschinkel/go-dt"
+	"github.com/mikeschinkel/go-tealeaves/teacrumbs"
+	"github.com/mikeschinkel/go-tealeaves/teadiffview"
+	"github.com/mikeschinkel/go-tealeaves/teamodal"
+	"github.com/mikeschinkel/go-tealeaves/teastatus"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
+	"github.com/mikeschinkel/go-tealeaves/teautils"
 	"github.com/mikeschinkel/gomion/gommod/askai"
-	"github.com/mikeschinkel/gomion/gommod/bubblemodal"
-	"github.com/mikeschinkel/gomion/gommod/bubblestatus"
-	"github.com/mikeschinkel/gomion/gommod/bubbletree"
-	"github.com/mikeschinkel/gomion/gommod/bubbleutils"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
+	"golang.design/x/clipboard"
 )
 
 // FocusedPane indicates which pane has focus
@@ -41,13 +45,22 @@ func (fp FocusedPane) String() string {
 	}
 }
 
-// BatchListItem adapts CommitBatch for use with bubblemodal.ListModel
+// commitFlowState tracks the current state of the commit execution flow
+type commitFlowState int
+
+const (
+	commitFlowIdle    commitFlowState = iota // No commit flow active
+	commitFlowConfirm                        // Confirmation ChoiceModel is open
+	commitFlowCommit                         // CommitResultModal is open (committing or showing result)
+)
+
+// BatchListItem adapts CommitBatch for use with teamodal.ListModel
 type BatchListItem struct {
 	batch    *gompkg.CommitBatch
 	isActive bool
 }
 
-// ID implements bubblemodal.ListItem
+// ID implements teamodal.ListItem
 func (b BatchListItem) ID() string {
 	return fmt.Sprintf("%d", b.batch.ID)
 }
@@ -57,7 +70,10 @@ func (b BatchListItem) ID() string {
 // "Recommendation #99" = 18 chars, "(99 commits)" = 12 chars, need space between.
 const recommendationLabelWidth = 32
 
-// Label implements bubblemodal.ListItem
+// treeHeading is the heading rendered above the tree pane content.
+const treeHeading = "Assign to Commits:"
+
+// Label implements teamodal.ListItem
 // Shows source prefixes: [Auto] AI recommendation, [Fork] Forked, [User] User-created
 func (b BatchListItem) Label() string {
 	var prefix string
@@ -113,7 +129,7 @@ func (b BatchListItem) buildRecommendationLabel() string {
 	return leftPart + strings.Repeat(" ", paddingNeeded) + rightPart
 }
 
-// IsActive implements bubblemodal.ListItem
+// IsActive implements teamodal.ListItem
 func (b BatchListItem) IsActive() bool {
 	return b.isActive
 }
@@ -124,6 +140,10 @@ type BatchAssignmentModel struct {
 	Keys    BatchAssignmentKeyMap
 	Logger  *slog.Logger
 	context context.Context
+
+	// Theming
+	palette GomionPalette
+	theme   teautils.Theme
 
 	// Dimensions
 	terminalWidth  int
@@ -146,20 +166,21 @@ type BatchAssignmentModel struct {
 
 	// Child models
 	treePane            BatchAssignmentTreeModel
-	splitPane           SplitDiffPaneModel   // Replaces committedPane and currentPane
-	contextPane         ContextInfoPaneModel // Context info for non-file nodes
-	batchSelector       bubblemodal.ListModel[BatchListItem]
-	recommendationModal RecommendationModel       // AI recommendation dialog
-	exitConfirmModal    bubblemodal.ChoiceModel   // Exit confirmation when divergent assignments exist
+	splitPane           teadiffview.SplitDiffModel // Replaces committedPane and currentPane
+	contextPane         ContextInfoPaneModel       // Context info for non-file nodes
+	batchSelector       teamodal.ListModel[BatchListItem]
+	recommendationModal RecommendationModel  // AI recommendation dialog
+	exitConfirmModal    teamodal.ChoiceModel // Exit confirmation when divergent assignments exist
 
 	// Context pane state
 	showContextPane bool // true when non-file node selected in commit-first view
 
 	// Commit message editing
-	messageEditor        CommitMessageEditor
-	messageSelector      bubblemodal.ListModel[MessageListItem]
-	selectedGroupID      int  // Currently selected commit group (for message editing)
-	showMessageEditor    bool // true when CommitGroup selected (vs context pane)
+	messageEditor     CommitMessageEditor
+	messageSelector   teamodal.ListModel[MessageListItem]
+	generatingModal   teamodal.ProgressModal // Modal for "Generating Commit Message..." with cancel/background options
+	selectedGroupID   int                    // Currently selected commit group (for message editing)
+	showMessageEditor bool                   // true when CommitGroup selected (vs context pane)
 
 	// Data
 	review     *gompkg.CommitReview
@@ -182,39 +203,53 @@ type BatchAssignmentModel struct {
 
 	// Verification state
 	isVerified bool // True if verification passed before entering
+
+	// Message generation state
+	messageGenerationInProgress bool // Prevents multiple concurrent message generation requests
+	messageGeneratingGroupID    int  // Group ID for which message is being generated
+
+	// Commit execution state
+	commitConfirmModal teamodal.ChoiceModel // Confirmation dialog (Commit / Cancel)
+	commitResultModal  CommitResultModal    // Result modal (Committing... -> Result)
+	commitFlowState    commitFlowState      // Current state of commit flow
+	commitGroupID      int                  // Group ID being committed
+
+	// All-committed modal (shown when last group in batch is committed)
+	allCommittedModal teamodal.ConfirmModel
 }
 
 // BatchAssignmentModelArgs contains parameters for creating a new BatchAssignmentModel
+// BatchAssignmentModelArgs provides arguments for creating a BatchAssignmentModel.
 type BatchAssignmentModelArgs struct {
-	Context      context.Context
-	Logger       *slog.Logger
-	Repo         *gitutils.Repo
-	ModulePath   dt.RelDirPath
-	Review       *gompkg.CommitReview
-	Width        int
-	Height       int
-	IsVerified bool // True if verification passed before entering
+	Context     context.Context
+	Logger      *slog.Logger
+	Repo        *gitutils.Repo
+	ModulePath  dt.RelDirPath
+	Review      *gompkg.CommitReview
+	CommitFiles []dt.RelFilepath // All commit-intent files (may include unassigned)
+	Palette     GomionPalette
+	Theme       teautils.Theme
+	Width       int
+	Height      int
+	IsVerified  bool // True if verification passed before entering
 }
 
-// Ensure BatchAssignmentModel implements UIViewer
-var _ UIViewer = (*BatchAssignmentModel)(nil)
+// Ensure BatchAssignmentModel implements StackViewer
+var _ StackViewer = (*BatchAssignmentModel)(nil)
 
-// Ensure BatchAssignmentModel implements DynamicBreadcrumb
-var _ DynamicBreadcrumb = (*BatchAssignmentModel)(nil)
-
-// CurrentBreadcrumb implements DynamicBreadcrumb.
-// Returns the active batch label for display in the breadcrumb trail.
-func (m BatchAssignmentModel) CurrentBreadcrumb() string {
-	batch := m.review.ActiveBatch()
-	if batch == nil {
-		return "Batch Assignment"
+// Breadcrumb implements StackViewer.
+func (m BatchAssignmentModel) Breadcrumb() teacrumbs.Crumb {
+	text := "Batch Assignment"
+	if batch := m.review.ActiveBatch(); batch != nil {
+		text = batch.Label
 	}
-	return batch.Label
+	return teacrumbs.NewCrumb(text, nil)
 }
 
 // NewBatchAssignmentModel creates a new commit review model
 func NewBatchAssignmentModel(args BatchAssignmentModelArgs) (m BatchAssignmentModel, err error) {
 	var commitFiles []dt.RelFilepath
+	var allFiles []dt.RelFilepath
 	var treeHeight int
 
 	if args.Height == 0 || args.Width == 0 {
@@ -225,6 +260,8 @@ func NewBatchAssignmentModel(args BatchAssignmentModelArgs) (m BatchAssignmentMo
 		Keys:                 DefaultBatchAssignmentKeyMap(),
 		Logger:               args.Logger,
 		context:              args.Context,
+		palette:              args.Palette,
+		theme:                args.Theme,
 		terminalWidth:        args.Width,
 		terminalHeight:       args.Height,
 		showPane1:            true,
@@ -246,21 +283,21 @@ func NewBatchAssignmentModel(args BatchAssignmentModelArgs) (m BatchAssignmentMo
 	treeHeight = m.calculateTreeHeight()
 
 	// Initialize tree pane (temporary size, will be recalculated)
-	m.treePane = NewBatchAssignmentTreeModel(args.Review, commitFiles, treeHeight, args.Logger, m.fileBlocks)
+	m.treePane = NewBatchAssignmentTreeModel(args.Review, commitFiles, treeHeight, args.Logger, m.fileBlocks, m.palette.App)
 
 	// Calculate all layout dimensions
 	m = m.calculateLayout()
 
 	// Initialize split diff pane with calculated dimensions
-	m.splitPane = NewSplitDiffPaneModel(m.splitContentWidth, m.calculatePaneHeight(), m.Logger)
+	m.splitPane = teadiffview.NewSplitDiffModel(&teadiffview.SplitDiffModelArgs{Width: m.splitContentWidth, Height: m.calculatePaneInnerHeight(), Logger: m.Logger, HighlightFunc: func(text, language string) string { result, _ := HighlightCode(text, language); return result }})
 
 	// Initialize context info pane with full width (spans both sides of what would be split pane)
 	// Width = leftLineNumWidth + splitContentWidth + separator(1) + rightLineNumWidth + splitContentWidth
-	contextWidth := m.splitPane.leftLineNumWidth + m.splitContentWidth + 1 + m.splitPane.rightLineNumWidth + m.splitContentWidth
-	m.contextPane = NewContextInfoPaneModel(contextWidth, m.calculatePaneHeight(), m.Logger)
+	contextWidth := m.splitPane.LeftLineNumWidth() + m.splitContentWidth + 1 + m.splitPane.RightLineNumWidth() + m.splitContentWidth
+	m.contextPane = NewContextInfoPaneModel(contextWidth, m.calculatePaneInnerHeight(), m.palette, m.Logger)
 
 	// Initialize batch selector modal (empty initially, populated when opened)
-	m.batchSelector = bubblemodal.NewListModel[BatchListItem](nil, &bubblemodal.ListModelArgs{
+	m.batchSelector = teamodal.NewListModel[BatchListItem](nil, &teamodal.ListModelArgs{
 		ScreenWidth:  args.Width,
 		ScreenHeight: args.Height,
 		Title:        "Switch Commit Batch",
@@ -272,15 +309,16 @@ func NewBatchAssignmentModel(args BatchAssignmentModelArgs) (m BatchAssignmentMo
 		ScreenWidth:  args.Width,
 		ScreenHeight: args.Height,
 		Title:        "Assignment Recommendations",
+		Palette:      m.palette,
 	})
 
 	// Initialize exit confirmation modal
-	m.exitConfirmModal = bubblemodal.NewChoiceModal(&bubblemodal.ChoiceModelArgs{
+	m.exitConfirmModal = teamodal.NewChoiceModel(&teamodal.ChoiceModelArgs{
 		ScreenWidth:  args.Width,
 		ScreenHeight: args.Height,
 		Title:        "Exit with Pending Changes",
 		Message:      "Some files have been reassigned:",
-		Options: []bubblemodal.ChoiceOption{
+		Options: []teamodal.ChoiceOption{
 			{Label: "Reorg & exit", Hotkey: 'r', ID: "reorganize"},
 			{Label: "Save & exit", Hotkey: 's', ID: "save"},
 			{Label: "Cancel", Hotkey: 0, ID: "cancel"},
@@ -289,32 +327,79 @@ func NewBatchAssignmentModel(args BatchAssignmentModelArgs) (m BatchAssignmentMo
 	})
 
 	// Initialize commit message editor and selector
-	m.messageEditor = NewCommitMessageEditor(args.Logger)
-	m.messageEditor = m.messageEditor.SetSize(contextWidth, m.calculatePaneHeight())
-	m.messageSelector = bubblemodal.NewListModel[MessageListItem](nil, &bubblemodal.ListModelArgs{
+	m.messageEditor = NewCommitMessageEditor(args.Logger, m.palette, m.theme)
+	m.messageEditor = m.messageEditor.SetSize(contextWidth, m.calculatePaneInnerHeight())
+	m.messageSelector = teamodal.NewListModel[MessageListItem](nil, &teamodal.ListModelArgs{
 		ScreenWidth:  args.Width,
 		ScreenHeight: args.Height,
 		Title:        "Select Commit Message",
 	})
 	m.messageSelector.Keys.Edit.SetEnabled(false)
 
-	// Load diff data for commit files
-	err = m.loadDiffData(commitFiles)
+	// Initialize generating modal (used for AI message generation)
+	m.generatingModal = teamodal.NewProgressModal(&teamodal.ProgressModalArgs{
+		ScreenWidth:       args.Width,
+		ScreenHeight:      args.Height,
+		Title:             "Commit Message",
+		BackgroundEnabled: true,
+	})
+
+	// Initialize commit confirmation modal
+	m.commitConfirmModal = teamodal.NewChoiceModel(&teamodal.ChoiceModelArgs{
+		ScreenWidth:  args.Width,
+		ScreenHeight: args.Height,
+		Title:        "Commit Changes",
+		Message:      "", // Will be set when opened
+		Options: []teamodal.ChoiceOption{
+			{Label: "Commit", Hotkey: 'c', ID: "commit"},
+			{Label: "Cancel", Hotkey: 0, ID: "cancel"},
+		},
+		DefaultIndex: 0, // Commit is default
+	})
+
+	// Initialize commit result modal
+	m.commitResultModal = NewCommitResultModal(&CommitResultModalArgs{
+		ScreenWidth:  args.Width,
+		ScreenHeight: args.Height,
+		Palette:      m.palette,
+	})
+
+	// Initialize all-committed modal (shown when last group is committed)
+	m.allCommittedModal = teamodal.NewOKModal(
+		"", // Message set dynamically when opened
+		&teamodal.ConfirmModelArgs{
+			Title:        "All Changes Committed",
+			ScreenWidth:  args.Width,
+			ScreenHeight: args.Height,
+		},
+	)
+
+	// Load diff data for all commit-intent files (union of group files + unassigned)
+	// Files in args.CommitFiles but not in any group will appear under "Not Assigned"
+	allFiles = unionFileLists(commitFiles, args.CommitFiles)
+	err = m.loadDiffData(allFiles)
 	if err != nil {
 		goto end
 	}
 
+	// Rebuild tree now that fileBlocks is populated.
+	// Initial tree was built with empty fileBlocks, so getUnassignedFiles() found
+	// nothing. Rebuilding lets unassigned files appear under "Not Assigned" node.
+	m.treePane = m.treePane.rebuildTree(allFiles)
+
 	// Update tree divergence indicators now that fileBlocks is populated
-	// (Tree was built with empty fileBlocks, so divergent groups were not calculated)
-	m.treePane = m.treePane.UpdateDivergenceIndicators(m.fileBlocks)
+	m.treePane = m.treePane.UpdateDivergenceIndicators()
 
 	// Restore tree UI state (expanded/collapsed nodes, focus) from saved state
 	if args.Review.TreeUIState != nil {
 		m.treePane = m.treePane.RestoreTreeState(args.Review.TreeUIState)
-		// Recalculate layout since expanded tree may need more width
-		m.treeContentWidth = 0 // Reset to force recalculation
-		m = m.recalculateLayout()
+	} else {
+		// First visit: expand one level below group nodes so files are visible
+		m.treePane = m.treePane.ExpandInitialLevel()
 	}
+	// Recalculate layout since expanded tree may need more width
+	m.treeContentWidth = 0 // Reset to force recalculation
+	m = m.recalculateLayout()
 
 	// Load initial content based on the initially focused node
 	m = m.loadInitialContent()
@@ -326,7 +411,7 @@ end:
 // loadInitialContent loads the appropriate content for the initially focused node.
 // This handles both file nodes (show split diff) and non-file nodes (show context pane).
 func (m BatchAssignmentModel) loadInitialContent() BatchAssignmentModel {
-	var node *bubbletree.Node[BatchAssignmentNodeData]
+	var node *teatree.Node[BatchAssignmentNodeData]
 	var data *BatchAssignmentNodeData
 
 	node = m.treePane.FocusedNode()
@@ -361,7 +446,7 @@ func (m BatchAssignmentModel) loadInitialContent() BatchAssignmentModel {
 		m.showContextPane = true
 		m.showMessageEditor = false
 		m.selectedGroupID = 0
-		m = m.loadDirectoryContext(data.FilePath)
+		m = m.loadDirectoryContext(data.FilePath, data.GroupID)
 
 	case BANodeUnassigned:
 		// "Not Assigned" selected - show context pane with help
@@ -395,7 +480,7 @@ func (m BatchAssignmentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// This is important because the modal sends these messages but doesn't close itself
 	// for New/Edit/Delete actions, so we need to handle them before delegating back to modal
 	switch msg := msg.(type) {
-	case bubblemodal.ItemSelectedMsg[BatchListItem]:
+	case teamodal.ItemSelectedMsg[BatchListItem]:
 		// User preview-selected a batch (Space key) - switch to it but keep modal open
 		m, cmd = m.switchToBatch(msg.Item.batch.ID)
 		cmds = appendCmd(cmds, cmd)
@@ -403,14 +488,14 @@ func (m BatchAssignmentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = m.refreshBatchListItems()
 		return m, tea.Batch(cmds...)
 
-	case bubblemodal.ListAcceptedMsg[BatchListItem]:
+	case teamodal.ListAcceptedMsg[BatchListItem]:
 		// User pressed Enter to accept current selection and close
 		// Modal already closed itself, just switch to the batch
 		m, cmd = m.switchToBatch(msg.Item.batch.ID)
 		cmds = appendCmd(cmds, cmd)
 		return m, tea.Batch(cmds...)
 
-	case bubblemodal.NewItemRequestedMsg:
+	case teamodal.NewItemRequestedMsg:
 		// Disambiguate: which list modal sent this?
 		if m.messageSelector.IsOpen() {
 			m.messageSelector = m.messageSelector.Close()
@@ -423,23 +508,38 @@ func (m BatchAssignmentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmds...)
 
-	case bubblemodal.EditCompletedMsg[BatchListItem]:
+	case teamodal.EditCompletedMsg[BatchListItem]:
 		// User completed inline editing of a batch's label
 		m.Logger.Info("Edit batch completed", "batch_id", msg.Item.batch.ID, "new_label", msg.NewLabel)
 		m = m.updateBatchLabel(msg.Item.batch.ID, msg.NewLabel)
 		return m, nil
 
-	case bubblemodal.DeleteItemRequestedMsg[BatchListItem]:
+	case teamodal.DeleteItemRequestedMsg[BatchListItem]:
 		// User requested deletion of a batch
 		m, cmd = m.deleteBatch(msg.Item.batch.ID)
 		cmds = appendCmd(cmds, cmd)
 		return m, tea.Batch(cmds...)
 
-	case bubblemodal.ListCancelledMsg:
+	case teamodal.ListCancelledMsg:
 		// Modal was cancelled without selection - nothing to do
 		return m, nil
 
-	case bubblemodal.ChoiceSelectedMsg:
+	case teamodal.ChoiceSelectedMsg:
+		// Disambiguate based on commit flow state
+		if m.commitFlowState == commitFlowConfirm {
+			// Commit confirmation modal
+			switch msg.OptionID {
+			case "commit":
+				m, cmd = m.startCommitExecution(m.commitGroupID)
+				cmds = appendCmd(cmds, cmd)
+			case "cancel":
+				m.commitConfirmModal, _ = m.commitConfirmModal.Close()
+				m.commitFlowState = commitFlowIdle
+				m.commitGroupID = 0
+			}
+			return m, tea.Batch(cmds...)
+		}
+
 		// Exit confirmation modal - user selected an option
 		switch msg.OptionID {
 		case "reorganize":
@@ -460,7 +560,15 @@ func (m BatchAssignmentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmds...)
 
-	case bubblemodal.ChoiceCancelledMsg:
+	case teamodal.ChoiceCancelledMsg:
+		// Disambiguate based on commit flow state
+		if m.commitFlowState == commitFlowConfirm {
+			// Commit confirmation modal was cancelled
+			m.commitConfirmModal, _ = m.commitConfirmModal.Close()
+			m.commitFlowState = commitFlowIdle
+			m.commitGroupID = 0
+			return m, nil
+		}
 		// Exit confirmation modal was cancelled (Esc) - stay in UI
 		return m, nil
 
@@ -491,32 +599,33 @@ func (m BatchAssignmentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = m.openMessageSelector()
 		return m, nil
 
-	case bubblemodal.ItemSelectedMsg[MessageListItem]:
+	case teamodal.ItemSelectedMsg[MessageListItem]:
 		// User space-selected a message candidate (preview without closing)
 		m = m.handleMessageSelected(m.selectedGroupID, msg.Item.candidate)
 		return m, m.requestSaveCmd()
 
-	case bubblemodal.ListAcceptedMsg[MessageListItem]:
+	case teamodal.ListAcceptedMsg[MessageListItem]:
 		// User pressed Enter to accept and close message selector
 		m = m.handleMessageSelected(m.selectedGroupID, msg.Item.candidate)
 		return m, m.requestSaveCmd()
 
-	case bubblemodal.DeleteItemRequestedMsg[MessageListItem]:
+	case teamodal.DeleteItemRequestedMsg[MessageListItem]:
 		// User requested deletion of a message candidate
 		m = m.handleMessageDelete(m.selectedGroupID, msg.Item.candidate.ID)
 		return m, m.requestSaveCmd()
 
 	case CommitMessageSavedMsg:
 		// Commit message was saved - sync to batch
-		m.Logger.Info("Commit message saved", "group_id", msg.GroupID, "title", msg.Title)
+		m.Logger.Info("Commit message saved", "group_id", msg.GroupID, "subject", msg.Subject)
 		m = m.syncMessageToBatch(msg.GroupID)
 		return m, m.requestSaveCmd()
 
 	case ExecuteCommitMsg:
 		// User requested to execute a commit
 		m.Logger.Info("Execute commit requested", "group_id", msg.GroupID)
-		// TODO: Implement actual git commit execution
-		return m, nil
+		m, cmd = m.showCommitConfirmation(msg.GroupID)
+		cmds = appendCmd(cmds, cmd)
+		return m, tea.Batch(cmds...)
 
 	case RecommendationRegenerateMsg:
 		// User requested regeneration - archive current and regenerate
@@ -577,6 +686,124 @@ func (m BatchAssignmentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 
+	case generateMessageCompleteMsg:
+		// AI message generation completed
+		if !m.messageGenerationInProgress || m.messageGeneratingGroupID != msg.groupID {
+			m.Logger.Info("Message generation arrived but was cancelled or for different group, ignoring")
+			return m, nil
+		}
+		m.messageGenerationInProgress = false
+		m.messageGeneratingGroupID = 0
+		m.generatingModal = m.generatingModal.Close()
+		m = m.handleMessageGenerationComplete(msg.groupID, msg.candidate)
+		return m, m.requestSaveCmd()
+
+	case generateMessageErrorMsg:
+		// AI message generation failed
+		if !m.messageGenerationInProgress || m.messageGeneratingGroupID != msg.groupID {
+			m.Logger.Info("Message generation error arrived but was cancelled or for different group, ignoring")
+			return m, nil
+		}
+		m.messageGenerationInProgress = false
+		m.messageGeneratingGroupID = 0
+		m.generatingModal = m.generatingModal.Close()
+		m.Logger.Error("Message generation failed", "group_id", msg.groupID, "error", msg.err)
+		cmd = func() tea.Msg {
+			return onErrorMsg{
+				msg: "Message generation failed",
+				err: msg.err,
+			}
+		}
+		return m, cmd
+
+	case GenerateMessageRequestMsg:
+		// Message selector modal requested generation
+		m.messageSelector = m.messageSelector.Close()
+		m, cmd = m.handleGenerateMessage(msg.GroupID)
+		cmds = appendCmd(cmds, cmd)
+		return m, tea.Batch(cmds...)
+
+	case teamodal.ProgressCancelledMsg:
+		// User cancelled message generation via modal Esc
+		m.messageGenerationInProgress = false
+		m.messageGeneratingGroupID = 0
+		m.generatingModal = m.generatingModal.Close()
+		m.Logger.Info("Message generation cancelled by user")
+		return m, nil
+
+	case teamodal.ProgressBackgroundMsg:
+		// User chose to run message generation in background
+		m.generatingModal = m.generatingModal.Close()
+		m.Logger.Info("Message generation sent to background", "group_id", m.messageGeneratingGroupID)
+		// The generation continues - we just close the modal and let the user continue working
+		// The completion message will still be handled when it arrives
+		return m, nil
+
+	case commitCompleteMsg:
+		// Git commit completed successfully
+		m.Logger.Info("Commit completed",
+			"group_id", msg.groupID,
+			"hash", msg.commitHash,
+			"files", msg.fileCount,
+		)
+		// Transition result modal to success state
+		successTitle := fmt.Sprintf("Commit Successful: %s", msg.commitHash)
+		m.commitResultModal = m.commitResultModal.Complete(successTitle, msg.output)
+		return m, nil
+
+	case commitErrorMsg:
+		// Git commit failed
+		m.Logger.Error("Commit failed",
+			"group_id", msg.groupID,
+			"error", msg.err,
+		)
+		// Transition result modal to error state
+		m.commitResultModal = m.commitResultModal.Fail(msg.output)
+		return m, nil
+
+	case commitResultClosedMsg:
+		// User dismissed the commit result modal
+		wasSuccess := m.commitResultModal.WasSuccess()
+		committedGroupID := m.commitGroupID
+
+		// Close modal and reset state
+		m.commitResultModal = m.commitResultModal.Close()
+		m.commitFlowState = commitFlowIdle
+		m.commitGroupID = 0
+
+		// If commit was successful, remove the group and save
+		if wasSuccess {
+			m = m.removeCommittedGroup(committedGroupID)
+			cmd = m.requestSaveCmd()
+			cmds = appendCmd(cmds, cmd)
+
+			// Check if all groups have been committed
+			batch := m.review.ActiveBatch()
+			if batch != nil && len(batch.Groups) == 0 {
+				moduleName := string(m.modulePath)
+				if moduleName == "" {
+					moduleName = "root module"
+				}
+				message := fmt.Sprintf("All changes in %s committed.", moduleName)
+				m.allCommittedModal = m.allCommittedModal.WithMessage(message)
+				m.allCommittedModal, cmd = m.allCommittedModal.Open()
+				cmds = appendCmd(cmds, cmd)
+			}
+		}
+		return m, tea.Batch(cmds...)
+
+	case teamodal.ClosedMsg:
+		// OK modal was dismissed
+		if m.allCommittedModal.IsOpen() {
+			// All-committed modal dismissed — navigate back to CommitTargetUI
+			m.allCommittedModal, cmd = m.allCommittedModal.Close()
+			cmds = appendCmd(cmds, cmd)
+			cmds = appendCmd(cmds, func() tea.Msg {
+				return DrillUpMsg{}
+			})
+			return m, tea.Batch(cmds...)
+		}
+
 	}
 
 	// If recommendation modal is open, delegate to it
@@ -593,17 +820,65 @@ func (m BatchAssignmentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 	}
 
-	// If exit confirmation modal is open, delegate to it
-	if m.exitConfirmModal.IsOpen() {
-		var modalModel tea.Model
-		modalModel, cmd = m.exitConfirmModal.Update(msg)
-		m.exitConfirmModal = modalModel.(bubblemodal.ChoiceModel)
+	// If commit result modal is open, delegate to it
+	if m.commitResultModal.IsOpen() {
+		m.commitResultModal, cmd = m.commitResultModal.Update(msg)
 		cmds = appendCmd(cmds, cmd)
 		return m, tea.Batch(cmds...)
 	}
 
-	// If message selector modal is open, delegate to it
+	// If commit confirmation modal is open, delegate to it
+	if m.commitConfirmModal.IsOpen() {
+		var modalModel tea.Model
+		modalModel, cmd = m.commitConfirmModal.Update(msg)
+		m.commitConfirmModal = modalModel.(teamodal.ChoiceModel)
+		cmds = appendCmd(cmds, cmd)
+		return m, tea.Batch(cmds...)
+	}
+
+	// If all-committed modal is open, delegate to it
+	if m.allCommittedModal.IsOpen() {
+		var modalModel tea.Model
+		modalModel, cmd = m.allCommittedModal.Update(msg)
+		m.allCommittedModal = modalModel.(teamodal.ConfirmModel)
+		cmds = appendCmd(cmds, cmd)
+		return m, tea.Batch(cmds...)
+	}
+
+	// If exit confirmation modal is open, delegate to it
+	if m.exitConfirmModal.IsOpen() {
+		var modalModel tea.Model
+		modalModel, cmd = m.exitConfirmModal.Update(msg)
+		m.exitConfirmModal = modalModel.(teamodal.ChoiceModel)
+		cmds = appendCmd(cmds, cmd)
+		return m, tea.Batch(cmds...)
+	}
+
+	// If generating modal is open, delegate to it (handles Esc to cancel)
+	if m.generatingModal.IsOpen() {
+		m.generatingModal, cmd = m.generatingModal.Update(msg)
+		cmds = appendCmd(cmds, cmd)
+		return m, tea.Batch(cmds...)
+	}
+
+	// If message selector modal is open, delegate to it (with 'g' and 'e' key intercepts)
 	if m.messageSelector.IsOpen() {
+		if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
+			switch keyMsg.String() {
+			case "g":
+				// Close modal and trigger generation
+				m.messageSelector = m.messageSelector.Close()
+				m, cmd = m.handleGenerateMessage(m.selectedGroupID)
+				cmds = appendCmd(cmds, cmd)
+				return m, tea.Batch(cmds...)
+			case "e":
+				// Close modal and start editing the active message
+				m.messageSelector = m.messageSelector.Close()
+				m.messageEditor, cmd = m.messageEditor.Update(tea.KeyPressMsg{Code: 'e', Text: "e"})
+				cmds = appendCmd(cmds, cmd)
+				return m, tea.Batch(cmds...)
+			}
+		}
 		m.messageSelector, cmd = m.messageSelector.Update(msg)
 		cmds = appendCmd(cmds, cmd)
 		return m, tea.Batch(cmds...)
@@ -624,16 +899,19 @@ func (m BatchAssignmentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.batchSelector = m.batchSelector.SetSize(msg.Width, msg.Height)
 		m.exitConfirmModal = m.exitConfirmModal.SetSize(msg.Width, msg.Height)
 		m.messageSelector = m.messageSelector.SetSize(msg.Width, msg.Height)
+		m.generatingModal = m.generatingModal.SetSize(msg.Width, msg.Height)
+		m.commitConfirmModal = m.commitConfirmModal.SetSize(msg.Width, msg.Height)
+		m.commitResultModal = m.commitResultModal.SetSize(msg.Width, msg.Height)
 		// Update message editor size based on context pane width
-		contextWidth := m.splitPane.leftLineNumWidth + m.splitContentWidth + 1 + m.splitPane.rightLineNumWidth + m.splitContentWidth
-		m.messageEditor = m.messageEditor.SetSize(contextWidth, m.calculatePaneHeight())
+		contextWidth := m.splitPane.LeftLineNumWidth() + m.splitContentWidth + 1 + m.splitPane.RightLineNumWidth() + m.splitContentWidth
+		m.messageEditor = m.messageEditor.SetSize(contextWidth, m.calculatePaneInnerHeight())
 
 	case groupingCompleteMsg:
 		// Add AI-generated batch to review
 		m.review.Batches = append(m.review.Batches, msg.batch)
 		m.review.ActiveBatchID = msg.batch.ID
 		// Rebuild tree for new batch
-		m.treePane = m.treePane.SetViewMode(m.review.ViewMode)
+		m.treePane = m.treePane.RebuildTree()
 		m.Logger.Info("AI grouping completed", "batch_id", msg.batch.ID, "groups", len(msg.batch.Groups))
 		// TODO: Show success message to user
 
@@ -646,12 +924,11 @@ func (m BatchAssignmentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Optional: update status bar with progress
 		m.Logger.Debug("AI grouping progress", "status", msg.status)
 
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		// Debug: log all key presses
 		m.Logger.Info("BatchAssignmentModel key pressed",
 			"key", msg.String(),
-			"type", msg.Type,
-			"runes", string(msg.Runes),
+			"text", msg.Text,
 		)
 
 		switch {
@@ -674,6 +951,17 @@ func (m BatchAssignmentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case key.Matches(msg, m.Keys.CycleFocus):
 			m = m.cycleFocus()
+
+		case key.Matches(msg, m.Keys.ResetTree):
+			// Reset tree expansion to smart defaults (clear saved state)
+			m.treePane = m.treePane.ResetExpansion()
+			m.review.TreeUIState = nil
+			m.treeContentWidth = 0 // Force layout recalculation
+			m = m.recalculateLayout()
+			cmds = appendCmd(cmds, m.requestSaveCmd())
+			cmds = appendCmd(cmds, func() tea.Msg {
+				return onInfoMsg{msg: "Tree reset"}
+			})
 
 		case key.Matches(msg, m.Keys.Reorganize):
 			// Reorganize tree based on current assignments
@@ -715,6 +1003,19 @@ func (m BatchAssignmentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Open batch selector modal
 			m = m.openBatchSelector()
 
+		case key.Matches(msg, m.Keys.CopyMessages):
+			// Copy all message candidates to clipboard (when CommitGroup is selected)
+			if m.showMessageEditor && m.selectedGroupID > 0 {
+				m.copyAllMessagesToClipboard()
+			}
+
+		case key.Matches(msg, m.Keys.PasteMessage):
+			// Paste message from clipboard (only when CommitGroup selected and editor in read-only mode)
+			if m.showMessageEditor && m.selectedGroupID > 0 && !m.messageEditor.IsEditing() {
+				m, cmd = m.pasteMessageFromClipboard()
+				cmds = appendCmd(cmds, cmd)
+			}
+
 		case key.Matches(msg, m.Keys.EditMessage):
 			// Edit commit message (only when CommitGroup is selected)
 			if m.showMessageEditor && m.selectedGroupID > 0 {
@@ -728,11 +1029,20 @@ func (m BatchAssignmentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m = m.openMessageSelector()
 			}
 
+		case key.Matches(msg, m.Keys.GenerateMessage):
+			// Generate commit message via AI (only when CommitGroup is selected)
+			if m.showMessageEditor && m.selectedGroupID > 0 {
+				m, cmd = m.handleGenerateMessage(m.selectedGroupID)
+				cmds = appendCmd(cmds, cmd)
+			}
+
 		case key.Matches(msg, m.Keys.Commit):
-			// Execute commit (only when CommitGroup is selected and has message)
-			if m.showMessageEditor && m.selectedGroupID > 0 && m.messageEditor.hasMessage() {
-				m.Logger.Info("Commit requested", "group_id", m.selectedGroupID)
-				// TODO: Implement actual git commit execution
+			// Execute commit (when any node under a commit group is selected and group has message)
+			if cgID := m.committableGroupID(); cgID > 0 && m.groupHasCommittableMessage(cgID) {
+				if !m.messageGenerationInProgress {
+					m, cmd = m.showCommitConfirmation(cgID)
+					cmds = appendCmd(cmds, cmd)
+				}
 			}
 
 		default:
@@ -752,7 +1062,7 @@ func (m BatchAssignmentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // View implements tea.Model
-func (m BatchAssignmentModel) View() string {
+func (m BatchAssignmentModel) View() tea.View {
 	var panes []string
 	var paneHeight int
 	var treeRendered string
@@ -762,15 +1072,17 @@ func (m BatchAssignmentModel) View() string {
 	var totalWidth int
 
 	if !m.CanView() {
-		return "Loading commit review..."
+		return tea.NewView("Loading commit review...")
 	}
 
 	paneHeight = m.calculatePaneHeight()
 
 	// Create styled panes based on visibility
 	if m.showPane1 {
-		// Measure tree content before styling
-		treeContent := m.treePane.View()
+		// Heading + tree content
+		promptStyle := m.palette.System.AccentAlt.Foreground().
+			Bold(true)
+		treeContent := promptStyle.Render(treeHeading) + "\n" + m.treePane.View().Content
 		treeContentActualWidth := 0
 		contentLineCount := 0
 		if contentLines := strings.Split(treeContent, "\n"); len(contentLines) > 0 {
@@ -787,13 +1099,11 @@ func (m BatchAssignmentModel) View() string {
 			)
 		}
 
-		// Tree pane: force to calculated total width
-		// Right padding is dynamic (1 or 2) to consume odd columns and ensure equal code panes
-		// Width() in lipgloss includes padding but excludes border, so:
-		// Width = treeTotalWidth - borderWidth
-		treeBorderWidth := 2 // 1 left + 1 right
+		// Tree pane: auto-sizes to content width, right padding is dynamic
+		// v2: Width() IS total rendered width (border + padding + content all inside)
+		// Using Width(total - border) causes premature word-wrapping (BEST_PRACTICES_CHARM_V2.md)
 		treeStyle := lipgloss.NewStyle().
-			Width(m.treeTotalWidth - treeBorderWidth).
+			Width(m.treeTotalWidth).
 			PaddingLeft(1).
 			PaddingRight(m.treeRightPadding).
 			Height(paneHeight).
@@ -860,22 +1170,38 @@ func (m BatchAssignmentModel) View() string {
 
 	// Overlay modals if open (recommendation takes priority over batch selector)
 	if m.recommendationModal.IsOpen() {
-		return m.recommendationModal.OverlayModal(background)
+		return tea.NewView(m.recommendationModal.OverlayModal(background))
 	}
 
 	if m.batchSelector.IsOpen() {
-		return m.batchSelector.OverlayModal(background)
+		return tea.NewView(m.batchSelector.OverlayModal(background))
 	}
 
 	if m.messageSelector.IsOpen() {
-		return m.messageSelector.OverlayModal(background)
+		return tea.NewView(m.messageSelector.OverlayModal(background))
+	}
+
+	if m.commitResultModal.IsOpen() {
+		return tea.NewView(m.commitResultModal.OverlayModal(background))
+	}
+
+	if m.commitConfirmModal.IsOpen() {
+		return tea.NewView(m.commitConfirmModal.OverlayModal(background))
+	}
+
+	if m.allCommittedModal.IsOpen() {
+		return tea.NewView(m.allCommittedModal.OverlayModal(background))
 	}
 
 	if m.exitConfirmModal.IsOpen() {
-		return m.exitConfirmModal.OverlayModal(background)
+		return tea.NewView(m.exitConfirmModal.OverlayModal(background))
 	}
 
-	return background
+	if m.generatingModal.IsOpen() {
+		return tea.NewView(m.generatingModal.OverlayModal(background))
+	}
+
+	return tea.NewView(background)
 }
 
 // overlayUnverifiedWarning overlays "[UNVERIFIED]" warning over the bottom border of the tree view
@@ -883,9 +1209,8 @@ func (m BatchAssignmentModel) overlayUnverifiedWarning(mainView string) string {
 	warningText := "[UNVERIFIED]"
 
 	// Style the warning text with yellow background and black text for visibility
-	warningStyle := lipgloss.NewStyle().
-		Background(lipgloss.Color("220")). // Yellow background
-		Foreground(lipgloss.Color("0")).   // Black text
+	warningStyle := m.palette.System.EditFg.Foreground().
+		Background(m.palette.System.StatusWarn).
 		Bold(true).
 		Padding(0, 1) // Add padding on left/right
 
@@ -895,10 +1220,10 @@ func (m BatchAssignmentModel) overlayUnverifiedWarning(mainView string) string {
 	mainLines := strings.Split(mainView, "\n")
 	mainHeight := len(mainLines)
 
-	// The tree pane has content height + 2 rows for border (top and bottom)
-	// Content height = paneHeight, so bottom border is at row paneHeight + 1 (0-indexed)
+	// v2: Height(paneHeight) = total rendered height including borders
+	// Bottom border is the last row: paneHeight - 1 (0-indexed)
 	paneHeight := m.calculatePaneHeight()
-	row := paneHeight + 1 // Position ON the bottom border
+	row := paneHeight - 1 // Position ON the bottom border
 	if row < 0 {
 		row = 0
 	}
@@ -913,44 +1238,46 @@ func (m BatchAssignmentModel) overlayUnverifiedWarning(mainView string) string {
 		col = 0
 	}
 
-	return bubblemodal.OverlayModal(mainView, styledWarning, row, col)
+	return teamodal.OverlayModal(mainView, styledWarning, row, col)
 }
 
-// SetVerified updates the verification state (used when reusing cached viewer)
-func (m *BatchAssignmentModel) SetVerified(verified bool) {
-	m.Logger.Info("SetVerified called",
+// WithVerified returns a new model with the verification state updated (used when reusing cached viewer)
+// WithVerified returns a new model with the verification state updated (used when reusing cached viewer)
+func (m BatchAssignmentModel) WithVerified(verified bool) StackViewer {
+	m.Logger.Info("WithVerified called",
 		"oldValue", m.isVerified,
 		"newValue", verified)
 	m.isVerified = verified
+	return m
 }
 
-// OnEnter implements UIViewer
+// OnEnter implements StackViewer
 func (m BatchAssignmentModel) OnEnter() tea.Cmd {
 	return m.Init()
 }
 
-// OnExit implements UIViewer
+// OnExit implements StackViewer
 func (m BatchAssignmentModel) OnExit() tea.Cmd {
 	// Trigger immediate save when exiting to ensure all changes are persisted
 	return m.requestImmediateSaveCmd()
 }
 
-// CanDrillDown implements UIViewer
+// CanDrillDown implements StackViewer
 func (m BatchAssignmentModel) CanDrillDown() bool {
 	return false
 }
 
-// CanDrillUp implements UIViewer
+// CanDrillUp implements StackViewer
 func (m BatchAssignmentModel) CanDrillUp() bool {
 	return true
 }
 
-// HandleDrillDown implements UIViewer
-func (m BatchAssignmentModel) HandleDrillDown(msg DrillDownMsg, ctx AppDrillDownContext) (UIViewer, error) {
+// HandleDrillDown implements StackViewer
+func (m BatchAssignmentModel) HandleDrillDown(_ DrillDownMsg, _ DrillDownArgs) (StackViewer, error) {
 	return nil, fmt.Errorf("BatchAssignmentModel does not support drill-down")
 }
 
-// CanView implements UIViewer
+// CanView implements StackViewer
 func (m BatchAssignmentModel) CanView() (canView bool) {
 	if m.Logger == nil {
 		goto end
@@ -969,12 +1296,12 @@ end:
 	return canView
 }
 
-// GetKeyBindings implements UIViewer
-func (m BatchAssignmentModel) GetKeyBindings() []bubbleutils.KeyMeta {
-	return []bubbleutils.KeyMeta{
+// GetKeyBindings implements StackViewer
+func (m BatchAssignmentModel) GetKeyBindings() []teautils.KeyMeta {
+	return []teautils.KeyMeta{
 		// Navigation
 		{
-			ID:             bubbleutils.MustParseKeyIdentifier("batch-assignment.exit"),
+			ID:             teautils.MustParseKeyIdentifier("batch-assignment.exit"),
 			Binding:        m.Keys.Exit,
 			StatusBar:      true,
 			StatusBarLabel: "Back",
@@ -983,7 +1310,7 @@ func (m BatchAssignmentModel) GetKeyBindings() []bubbleutils.KeyMeta {
 			HelpText:       "Return to file intent view",
 		},
 		{
-			ID:             bubbleutils.MustParseKeyIdentifier("batch-assignment.cycle-focus"),
+			ID:             teautils.MustParseKeyIdentifier("batch-assignment.cycle-focus"),
 			Binding:        m.Keys.CycleFocus,
 			StatusBar:      true,
 			StatusBarLabel: "Focus",
@@ -992,7 +1319,7 @@ func (m BatchAssignmentModel) GetKeyBindings() []bubbleutils.KeyMeta {
 			HelpText:       "Cycle focus between tree and code panes",
 		},
 		{
-			ID:             bubbleutils.MustParseKeyIdentifier("batch-assignment.toggle-layout"),
+			ID:             teautils.MustParseKeyIdentifier("batch-assignment.toggle-layout"),
 			Binding:        m.Keys.ToggleLayout,
 			StatusBar:      true,
 			StatusBarLabel: "Layout",
@@ -1002,7 +1329,7 @@ func (m BatchAssignmentModel) GetKeyBindings() []bubbleutils.KeyMeta {
 		},
 		// Actions
 		{
-			ID:             bubbleutils.MustParseKeyIdentifier("batch-assignment.recommendations"),
+			ID:             teautils.MustParseKeyIdentifier("batch-assignment.recommendations"),
 			Binding:        m.Keys.AskAI,
 			StatusBar:      true,
 			StatusBarLabel: "Recs",
@@ -1011,7 +1338,7 @@ func (m BatchAssignmentModel) GetKeyBindings() []bubbleutils.KeyMeta {
 			HelpText:       "Request AI recommendations for commit grouping",
 		},
 		{
-			ID:             bubbleutils.MustParseKeyIdentifier("batch-assignment.reorganize"),
+			ID:             teautils.MustParseKeyIdentifier("batch-assignment.reorganize"),
 			Binding:        m.Keys.Reorganize,
 			StatusBar:      true,
 			StatusBarLabel: "Reorg",
@@ -1020,7 +1347,7 @@ func (m BatchAssignmentModel) GetKeyBindings() []bubbleutils.KeyMeta {
 			HelpText:       "Reorganize tree based on current assignments",
 		},
 		{
-			ID:             bubbleutils.MustParseKeyIdentifier("batch-assignment.switch-batch"),
+			ID:             teautils.MustParseKeyIdentifier("batch-assignment.switch-batch"),
 			Binding:        m.Keys.SwitchBatch,
 			StatusBar:      true,
 			StatusBarLabel: "Batch",
@@ -1028,68 +1355,82 @@ func (m BatchAssignmentModel) GetKeyBindings() []bubbleutils.KeyMeta {
 			Category:       "Actions",
 			HelpText:       "Switch between commit batches",
 		},
+		{
+			ID:        teautils.MustParseKeyIdentifier("batch-assignment.copy-messages"),
+			Binding:   m.Keys.CopyMessages,
+			StatusBar: false,
+			HelpModal: true,
+			Category:  "Actions",
+			HelpText:  "Copy all messages to clipboard",
+		},
 	}
 }
 
-// StatusMenuItems implements UIViewer - returns dynamic status bar menu items.
-func (m BatchAssignmentModel) StatusMenuItems() (items []bubblestatus.MenuItem) {
+// StatusMenuItems implements StackViewer - returns dynamic status bar menu items.
+func (m BatchAssignmentModel) StatusMenuItems() (items []teastatus.MenuItem) {
 	// Clear status bar menu when message editor is active
 	if m.messageEditor.IsEditing() {
 		return nil
 	}
-	items = []bubblestatus.MenuItem{
-		bubblestatus.NewMenuItemFromBinding(m.Keys.Exit, "Back"),
-		bubblestatus.NewMenuItemFromBinding(m.Keys.CycleFocus, "Focus"),
-		bubblestatus.NewMenuItemFromBinding(m.Keys.ToggleLayout, "Layout"),
-		bubblestatus.NewMenuItemFromBinding(m.Keys.AskAI, "Recs"),
+	items = []teastatus.MenuItem{
+		teastatus.NewMenuItemFromBinding(m.Keys.Exit, "Back"),
+		teastatus.NewMenuItemFromBinding(m.Keys.CycleFocus, "Focus"),
+		teastatus.NewMenuItemFromBinding(m.Keys.ToggleLayout, "Layout"),
+		teastatus.NewMenuItemFromBinding(m.Keys.AskAI, "Recs"),
 	}
 
 	// Only show Reorg when files have divergent assignments
 	if m.hasDivergentAssignments() {
-		items = append(items, bubblestatus.NewMenuItemFromBinding(m.Keys.Reorganize, "Reorg"))
+		items = append(items, teastatus.NewMenuItemFromBinding(m.Keys.Reorganize, "Reorg"))
 	}
 
-	// Show Edit/Messages/Commit when a commit group is selected
+	// Show Edit/Messages/Gen when a commit group is directly selected
 	if m.showMessageEditor && m.selectedGroupID > 0 {
-		items = append(items, bubblestatus.NewMenuItemFromBinding(m.Keys.EditMessage, "Edit"))
-		items = append(items, bubblestatus.NewMenuItemFromBinding(m.Keys.SelectMessage, "Msgs"))
-		if m.messageEditor.hasMessage() {
-			items = append(items, bubblestatus.NewMenuItemFromBinding(m.Keys.Commit, "Commit"))
+		items = append(items, teastatus.NewMenuItemFromBinding(m.Keys.EditMessage, "Edit"))
+		items = append(items, teastatus.NewMenuItemFromBinding(m.Keys.SelectMessage, "Msgs"))
+		// Show Gen if not currently generating
+		if !m.messageGenerationInProgress {
+			items = append(items, teastatus.NewMenuItemFromBinding(m.Keys.GenerateMessage, "Gen"))
 		}
 	}
 
-	items = append(items, bubblestatus.NewMenuItemFromBinding(m.Keys.SwitchBatch, "Batch"))
+	// Show Commit when any node under a commit group is selected and group has a message
+	if cgID := m.committableGroupID(); cgID > 0 && m.groupHasCommittableMessage(cgID) {
+		items = append(items, teastatus.NewMenuItemFromBinding(m.Keys.Commit, "Commit"))
+	}
+
+	items = append(items, teastatus.NewMenuItemFromBinding(m.Keys.SwitchBatch, "Batch"))
 	return items
 }
 
-// StatusIndicators implements UIViewer - returns right-side status indicators.
-func (m BatchAssignmentModel) StatusIndicators() (indicators []bubblestatus.StatusIndicator) {
+// StatusIndicators implements StackViewer - returns right-side status indicators.
+func (m BatchAssignmentModel) StatusIndicators() (indicators []teastatus.StatusIndicator) {
 	if m.review != nil {
-		indicators = append(indicators, bubblestatus.NewStatusIndicator(
+		indicators = append(indicators, teastatus.NewStatusIndicator(
 			fmt.Sprintf("%d batches", len(m.review.Batches)),
 		))
 	}
 	if m.messageEditor.IsEditing() && m.messageEditor.HasOverlongLine() {
-		indicators = append(indicators, bubblestatus.StatusIndicator{
+		indicators = append(indicators, teastatus.StatusIndicator{
 			Text:  "!",
-			Style: lipgloss.NewStyle().Foreground(lipgloss.Color(RedColor)).Bold(true),
+			Style: m.palette.System.StatusError.Foreground().Bold(true),
 		})
 	}
 	if !m.isVerified {
-		indicators = append(indicators, bubblestatus.StatusIndicator{
+		indicators = append(indicators, teastatus.StatusIndicator{
 			Text:  "Unverified",
-			Style: lipgloss.NewStyle().Foreground(lipgloss.Color("196")), // Red
+			Style: m.palette.System.StatusError.Foreground(),
 		})
 	}
 	return indicators
 }
 
-// ContentHeight implements UIViewer
+// ContentHeight implements StackViewer
 func (m BatchAssignmentModel) ContentHeight() int {
 	return m.terminalHeight
 }
 
-// ContentWidth implements UIViewer
+// ContentWidth implements StackViewer
 func (m BatchAssignmentModel) ContentWidth() int {
 	return m.terminalWidth
 }
@@ -1139,49 +1480,191 @@ func (m BatchAssignmentModel) cycleFocus() BatchAssignmentModel {
 	return m
 }
 
-// hasDivergentAssignments returns true if any files have blocks assigned
-// to groups different from where the file appears in the tree.
+// hasDivergentAssignments returns true if the tree needs a reorg.
+// This is derived: checks if any file has lines assigned to multiple groups
+// or if the tree structure doesn't match the reactive derivation.
+// Since the tree is rebuilt on reorg, divergence means the tree
+// was built before the latest assignment changes.
 func (m BatchAssignmentModel) hasDivergentAssignments() bool {
+	tree := m.treePane.Tree()
+	if tree == nil {
+		return false
+	}
+
 	batch := m.review.ActiveBatch()
 	if batch == nil {
 		return false
 	}
 
-	for _, group := range batch.Groups {
-		files := m.getFilesInGroup(group.ID)
-		for _, filePath := range files {
-			blockInfo, ok := m.fileBlocks[filePath]
-			if !ok {
-				continue
-			}
-			divergent := blockInfo.GetDivergentGroups(group.ID)
-			if len(divergent) > 0 {
+	// Build set of which groups each file currently appears under in the tree
+	treeFileGroups := make(map[dt.RelFilepath]map[int]bool)
+	for _, rootNode := range tree.Nodes() {
+		m.collectTreeFileGroups(rootNode, treeFileGroups)
+	}
+
+	// For every file in fileBlocks, check if the tree matches the reactive derivation
+	for filePath, blockInfo := range m.fileBlocks {
+		groupIDs := batch.GetGroupIDsForFile(filePath, blockInfo.Blocks)
+		treeGroups := treeFileGroups[filePath]
+
+		// Build expected set of groups from data
+		expected := make(map[int]bool, len(groupIDs))
+		for _, gid := range groupIDs {
+			expected[gid] = true
+		}
+
+		// If file has only unassigned lines and no tree presence, skip
+		// (normal on first load before tree is built)
+		if treeGroups == nil {
+			continue
+		}
+
+		// Compare expected vs actual tree groups (both directions)
+		if len(expected) != len(treeGroups) {
+			return true
+		}
+		for gid := range expected {
+			if !treeGroups[gid] {
 				return true
 			}
+		}
+	}
+
+	// Fallback: check for sticky indicators on tree nodes.
+	// Indicators persist until reorg, so if any file node still has
+	// DivergentGroups set, the tree needs a reorg.
+	for _, rootNode := range tree.Nodes() {
+		if m.hasNodeWithDivergentGroups(rootNode) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// committableGroupID returns the commit group ID available from the current selection.
+// When a commit group node is selected, returns that group's ID.
+// When a file or directory under a commit group is selected, returns the parent group ID.
+// Returns 0 when no commit group context is available (e.g. "Not Assigned" selection).
+func (m BatchAssignmentModel) committableGroupID() (groupID int) {
+	var focused *teatree.Node[BatchAssignmentNodeData]
+	var data *BatchAssignmentNodeData
+
+	if m.showMessageEditor && m.selectedGroupID > 0 {
+		groupID = m.selectedGroupID
+		goto end
+	}
+
+	focused = m.treePane.FocusedNode()
+	if focused == nil {
+		goto end
+	}
+
+	data = focused.Data()
+	if (data.Kind == BANodeFile || data.Kind == BANodeDirectory) && data.GroupID > 0 {
+		groupID = data.GroupID
+	}
+
+end:
+	return groupID
+}
+
+// groupHasCommittableMessage returns true if the specified group has a non-empty active message.
+// Works whether or not the message editor is loaded for the group.
+func (m BatchAssignmentModel) groupHasCommittableMessage(groupID int) (has bool) {
+	var batch *gompkg.CommitBatch
+	var active *gompkg.MessageCandidate
+
+	if groupID == 0 {
+		goto end
+	}
+
+	// If message editor is loaded for this group, delegate to it
+	if m.showMessageEditor && m.selectedGroupID == groupID {
+		has = m.messageEditor.hasMessage()
+		goto end
+	}
+
+	// Check group data directly
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		goto end
+	}
+
+	for _, g := range batch.Groups {
+		if g.ID == groupID {
+			active = g.Candidates.Active()
+			has = active != nil && !active.IsEmpty()
+			goto end
+		}
+	}
+
+end:
+	return has
+}
+
+// hasNodeWithDivergentGroups recursively checks if any file node has non-empty DivergentGroups.
+func (m BatchAssignmentModel) hasNodeWithDivergentGroups(node *teatree.Node[BatchAssignmentNodeData]) bool {
+	data := node.Data()
+	if data.Kind == BANodeFile && len(data.DivergentGroups) > 0 {
+		return true
+	}
+	for _, child := range node.Children() {
+		if m.hasNodeWithDivergentGroups(child) {
+			return true
 		}
 	}
 	return false
 }
 
-// reorganizeTree rebuilds the tree by reassigning files to their dominant groups.
-// Files are placed in the group that has the most assigned lines.
+// collectTreeFileGroups recursively collects which groups each file appears under in the tree.
+func (m BatchAssignmentModel) collectTreeFileGroups(node *teatree.Node[BatchAssignmentNodeData], result map[dt.RelFilepath]map[int]bool) {
+	data := node.Data()
+	if data.Kind == BANodeFile {
+		if result[data.FilePath] == nil {
+			result[data.FilePath] = make(map[int]bool)
+		}
+		result[data.FilePath][data.GroupID] = true
+	}
+	for _, child := range node.Children() {
+		m.collectTreeFileGroups(child, result)
+	}
+}
+
+// reorganizeTree rebuilds the tree with reactive multi-group membership.
+// Files appear under EVERY group that has >=1 line assigned to it.
 // Preserves expanded/collapsed state of existing nodes.
+// If the focused file moves to a different group, focus follows it.
 func (m BatchAssignmentModel) reorganizeTree() BatchAssignmentModel {
 	// Capture tree state before reorganizing
 	treeState := m.treePane.CaptureTreeState()
 
-	// Reorganize batch - moves files to their dominant groups
-	m = m.reorganizeBatch()
+	// Capture focused file path before rebuild (node IDs include group prefix
+	// like "g0:errors.go" — when a file moves groups, the ID changes)
+	var focusedFilePath dt.RelFilepath
+	focusedNode := m.treePane.FocusedNode()
+	if focusedNode != nil && focusedNode.Data().Kind == BANodeFile {
+		focusedFilePath = focusedNode.Data().FilePath
+	}
 
 	// Reset cached tree width so layout recalculates for new content structure
 	m.treeContentWidth = 0
 
-	// Rebuild tree - divergence indicators will be removed since files are now in correct groups
+	// Rebuild tree — reactive getFilesForGroup derives multi-group membership
 	m.treePane = m.treePane.SetFileBlocks(m.fileBlocks)
 
 	// Restore tree state (expanded/collapsed nodes, focus)
 	if treeState != nil {
 		m.treePane = m.treePane.RestoreTreeState(treeState)
+	}
+
+	// If the focused file moved groups, its old node ID won't exist.
+	// FocusedNode() falls back to FirstNode() in that case — detect and fix.
+	if focusedFilePath != "" {
+		currentFocused := m.treePane.FocusedNode()
+		if currentFocused == nil || currentFocused.Data().FilePath != focusedFilePath {
+			m.treePane = m.treePane.FocusFile(focusedFilePath)
+		}
 	}
 
 	// Recalculate layout for the new tree content
@@ -1190,24 +1673,13 @@ func (m BatchAssignmentModel) reorganizeTree() BatchAssignmentModel {
 	return m
 }
 
-// getFilesInGroup returns files that appear under the specified group in the tree.
+// getFilesInGroup returns files that have at least one line assigned to the specified group.
 func (m BatchAssignmentModel) getFilesInGroup(groupID int) []dt.RelFilepath {
 	batch := m.review.ActiveBatch()
 	if batch == nil {
 		return nil
 	}
-
-	var files []dt.RelFilepath
-	for _, group := range batch.Groups {
-		if group.ID != groupID {
-			continue
-		}
-		for _, assignment := range group.Assignments {
-			files = append(files, assignment.FilePath)
-		}
-		break
-	}
-	return files
+	return batch.FilePathsForGroup(groupID)
 }
 
 // selectFile loads file content into both code panes
@@ -1235,7 +1707,7 @@ func (m BatchAssignmentModel) selectFile(path dt.RelFilepath) (m2 BatchAssignmen
 	}
 
 	// Load content into split pane using new method
-	m2.splitPane = m2.splitPane.SetContent(fileChanges, path)
+	m2.splitPane = m2.splitPane.SetContent(fileChanges.ToDiffContent())
 
 	// Center view on first change block for optimal initial display
 	m2.splitPane = m2.splitPane.CenterOnFirstChangeBlock()
@@ -1264,7 +1736,7 @@ func (m BatchAssignmentModel) assignLinesToGroup(groupID int) (BatchAssignmentMo
 	var end int
 	var blockInfo *gompkg.FileBlockInfo
 	var rowIdx int
-	var row SplitPaneRow
+	var row teadiffview.SplitPaneRow
 	var block *gompkg.ChangeBlockInfo
 	var exists bool
 	var forked bool
@@ -1295,6 +1767,12 @@ func (m BatchAssignmentModel) assignLinesToGroup(groupID int) (BatchAssignmentMo
 		end = cursorIdx
 	}
 
+	// Get the active batch for mutation
+	batch := m.review.ActiveBatch()
+	if batch == nil {
+		return m, nil
+	}
+
 	// Process each row in the selection
 	for rowIdx = start; rowIdx <= end; rowIdx++ {
 		if rowIdx < 0 || rowIdx >= len(m.splitPane.Rows()) {
@@ -1313,8 +1791,8 @@ func (m BatchAssignmentModel) assignLinesToGroup(groupID int) (BatchAssignmentMo
 			continue
 		}
 
-		// Assign only this specific line
-		block.SetLineGroupID(row.LineOffset, groupID)
+		// Assign only this specific line via CommitBatch (single source of truth)
+		batch.SetLineGroupID(m.selectedFile, block.Checksum, row.LineOffset, groupID, block.LineCount())
 		m.Logger.Info("Assigned line to group",
 			"block_index", row.BlockIndex,
 			"line_offset", row.LineOffset,
@@ -1323,14 +1801,8 @@ func (m BatchAssignmentModel) assignLinesToGroup(groupID int) (BatchAssignmentMo
 		)
 	}
 
-	// Refresh gutter display
-	m = m.updateGutterFromBlocks(blockInfo)
-
-	// Sync changes to batch structure and trigger auto-save
-	m = m.syncToBatch()
-
-	// Update divergence indicators in place (preserves tree expansion state)
-	m.treePane = m.treePane.UpdateDivergenceIndicators(m.fileBlocks)
+	// Update UI from CommitBatch
+	m = m.updateFileUI(m.selectedFile)
 
 	return m, m.requestSaveCmd()
 }
@@ -1340,8 +1812,9 @@ func (m BatchAssignmentModel) assignLinesToGroup(groupID int) (BatchAssignmentMo
 // Returns the updated model and a command to trigger debounced save.
 func (m BatchAssignmentModel) assignBlockToGroup(groupID int) (BatchAssignmentModel, tea.Cmd) {
 	var blockInfo *gompkg.FileBlockInfo
-	var row SplitPaneRow
+	var row teadiffview.SplitPaneRow
 	var block *gompkg.ChangeBlockInfo
+	var batch *gompkg.CommitBatch
 	var exists bool
 	var cursorIdx int
 	var forked bool
@@ -1379,23 +1852,22 @@ func (m BatchAssignmentModel) assignBlockToGroup(groupID int) (BatchAssignmentMo
 		return m, nil
 	}
 
-	// Assign ALL lines in the block
-	block.SetAllLineGroupIDs(groupID)
-	m.Logger.Info("Assigned entire block to group",
+	// Mutate CommitPlan (single source of truth)
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		return m, nil
+	}
+	batch.AssignBlockToGroup(m.selectedFile, block.Checksum, groupID, block.LineCount())
+
+	m.Logger.Info("Assigned block to group via CommitBatch",
 		"block_index", row.BlockIndex,
 		"group_id", groupID,
 		"line_count", block.LineCount(),
 		"file", m.selectedFile,
 	)
 
-	// Refresh gutter display
-	m = m.updateGutterFromBlocks(blockInfo)
-
-	// Sync changes to batch structure and trigger auto-save
-	m = m.syncToBatch()
-
-	// Update divergence indicators in place (preserves tree expansion state)
-	m.treePane = m.treePane.UpdateDivergenceIndicators(m.fileBlocks)
+	// Update UI from CommitBatch
+	m = m.updateFileUI(m.selectedFile)
 
 	return m, m.requestSaveCmd()
 }
@@ -1403,8 +1875,7 @@ func (m BatchAssignmentModel) assignBlockToGroup(groupID int) (BatchAssignmentMo
 // clearAllAssignments clears all block assignments in the currently selected file.
 // All blocks become unassigned (groupID = 0).
 func (m BatchAssignmentModel) clearAllAssignments() (BatchAssignmentModel, tea.Cmd) {
-	var blockInfo *gompkg.FileBlockInfo
-	var exists bool
+	var batch *gompkg.CommitBatch
 	var forked bool
 
 	// Fork if editing a recommendation batch
@@ -1413,27 +1884,22 @@ func (m BatchAssignmentModel) clearAllAssignments() (BatchAssignmentModel, tea.C
 		m.Logger.Info("Forked batch before clearing assignments")
 	}
 
-	blockInfo, exists = m.fileBlocks[m.selectedFile]
-	if !exists || blockInfo == nil {
+	if m.fileBlocks[m.selectedFile] == nil {
 		m.Logger.Warn("No block info for file", "file", m.selectedFile)
 		return m, nil
 	}
 
-	// Clear all block assignments
-	for _, block := range blockInfo.Blocks {
-		block.SetAllLineGroupIDs(0)
+	// Mutate CommitPlan (single source of truth)
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		return m, nil
 	}
+	batch.ClearFileAssignments(m.selectedFile)
 
-	m.Logger.Info("Cleared all assignments", "file", m.selectedFile)
+	m.Logger.Info("Cleared all assignments via CommitBatch", "file", m.selectedFile)
 
-	// Refresh gutter display
-	m = m.updateGutterFromBlocks(blockInfo)
-
-	// Sync changes to batch structure and trigger auto-save
-	m = m.syncToBatch()
-
-	// Update divergence indicators in place (preserves tree expansion state)
-	m.treePane = m.treePane.UpdateDivergenceIndicators(m.fileBlocks)
+	// Update UI from CommitBatch
+	m = m.updateFileUI(m.selectedFile)
 
 	return m, m.requestSaveCmd()
 }
@@ -1441,6 +1907,7 @@ func (m BatchAssignmentModel) clearAllAssignments() (BatchAssignmentModel, tea.C
 // assignAllToGroup assigns all blocks in the currently selected file to the specified group.
 func (m BatchAssignmentModel) assignAllToGroup(groupID int) (BatchAssignmentModel, tea.Cmd) {
 	var blockInfo *gompkg.FileBlockInfo
+	var batch *gompkg.CommitBatch
 	var exists bool
 	var forked bool
 
@@ -1456,21 +1923,19 @@ func (m BatchAssignmentModel) assignAllToGroup(groupID int) (BatchAssignmentMode
 		return m, nil
 	}
 
-	// Assign all blocks to the specified group
+	// Mutate CommitPlan (single source of truth)
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		return m, nil
+	}
 	for _, block := range blockInfo.Blocks {
-		block.SetAllLineGroupIDs(groupID)
+		batch.AssignBlockToGroup(m.selectedFile, block.Checksum, groupID, block.LineCount())
 	}
 
-	m.Logger.Info("Assigned all blocks to group", "file", m.selectedFile, "group_id", groupID)
+	m.Logger.Info("Assigned all blocks to group via CommitBatch", "file", m.selectedFile, "group_id", groupID)
 
-	// Refresh gutter display
-	m = m.updateGutterFromBlocks(blockInfo)
-
-	// Sync changes to batch structure and trigger auto-save
-	m = m.syncToBatch()
-
-	// Update divergence indicators in place (preserves tree expansion state)
-	m.treePane = m.treePane.UpdateDivergenceIndicators(m.fileBlocks)
+	// Update UI from CommitBatch
+	m = m.updateFileUI(m.selectedFile)
 
 	return m, m.requestSaveCmd()
 }
@@ -1488,10 +1953,7 @@ func (m BatchAssignmentModel) calculateLayout() BatchAssignmentModel {
 	var normalTreeTotal int
 	var potentialRemaining int
 
-	// Store previous tree width before resetting (to preserve on content change)
-	prevTreeContentWidth := m.treeContentWidth
-
-	// Reset calculated widths (but preserve tree content width logic below)
+	// Reset calculated widths
 	m.treeTotalWidth = 0
 	m.treeRightPadding = 1 // Default right padding
 	m.splitContentWidth = 0
@@ -1499,18 +1961,11 @@ func (m BatchAssignmentModel) calculateLayout() BatchAssignmentModel {
 
 	// Calculate tree dimensions
 	if m.showPane1 {
-		newTreeWidth := m.treePane.LayoutWidth()
-
-		// Preserve existing tree width if it's larger (prevents shrinking on content change)
-		// Also enforce a minimum width of 20 characters
-		const minTreeWidth = 20
-		if prevTreeContentWidth > 0 && prevTreeContentWidth > newTreeWidth {
-			// Keep existing width to prevent tree from shrinking
-			m.treeContentWidth = prevTreeContentWidth
-		} else if newTreeWidth < minTreeWidth {
-			m.treeContentWidth = minTreeWidth
-		} else {
-			m.treeContentWidth = newTreeWidth
+		// Tree auto-sizes to content: 1 column padding on each side
+		// Minimum width ensures the heading doesn't wrap
+		m.treeContentWidth = m.treePane.LayoutWidth()
+		if m.treeContentWidth < len(treeHeading) {
+			m.treeContentWidth = len(treeHeading)
 		}
 
 		// Full border (both sides)
@@ -1525,8 +1980,8 @@ func (m BatchAssignmentModel) calculateLayout() BatchAssignmentModel {
 		// Calculate what remaining would be with default padding
 		potentialRemaining = m.terminalWidth - normalTreeTotal
 		// Account for line numbers in odd-width calculation
-		leftLineNumWidth := m.splitPane.leftLineNumWidth
-		rightLineNumWidth := m.splitPane.rightLineNumWidth
+		leftLineNumWidth := m.splitPane.LeftLineNumWidth()
+		rightLineNumWidth := m.splitPane.RightLineNumWidth()
 		availableForContent := potentialRemaining - 3 - leftLineNumWidth - rightLineNumWidth
 		// If available width for content is ODD, add padding to make it EVEN
 		if (m.showPane2 && m.showPane3) && availableForContent%2 == 1 {
@@ -1552,8 +2007,8 @@ func (m BatchAssignmentModel) calculateLayout() BatchAssignmentModel {
 		// Formula: total = border(2) + leftLineNum + leftContent + separator(1) + rightLineNum + rightContent
 		// So: total = 3 + leftLineNum + rightLineNum + 2*content
 		// Therefore: content = (total - 3 - leftLineNum - rightLineNum) / 2
-		leftLineNumWidth := m.splitPane.leftLineNumWidth
-		rightLineNumWidth := m.splitPane.rightLineNumWidth
+		leftLineNumWidth := m.splitPane.LeftLineNumWidth()
+		rightLineNumWidth := m.splitPane.RightLineNumWidth()
 		m.splitContentWidth = (m.splitTotalWidth - 3 - leftLineNumWidth - rightLineNumWidth) / 2
 
 		// DEBUG: Log width calculations
@@ -1575,16 +2030,20 @@ func (m BatchAssignmentModel) calculateLayout() BatchAssignmentModel {
 	return m
 }
 
-// calculateTreeHeight returns the height for the tree pane
+// calculateTreeHeight returns the content height for the tree pane (inner, excluding borders).
 func (m BatchAssignmentModel) calculateTreeHeight() int {
-	const chromeHeight = 4 // breadcrumbs, status bar, etc.
-	return m.terminalHeight - chromeHeight
+	return m.calculatePaneHeight() - PaneBorderLines
 }
 
-// calculatePaneHeight returns the height for code panes
+// calculatePaneHeight returns the total rendered height for panes (outer, including borders).
+// In lipgloss v2, Height(n) sets total rendered height — borders fit inside n.
 func (m BatchAssignmentModel) calculatePaneHeight() int {
-	const chromeHeight = 4
-	return m.terminalHeight - chromeHeight
+	return m.terminalHeight - PaneHeightForDirectoryView
+}
+
+// calculatePaneInnerHeight returns the content height inside a pane (inner, excluding borders).
+func (m BatchAssignmentModel) calculatePaneInnerHeight() int {
+	return m.calculatePaneHeight() - PaneBorderLines
 }
 
 // renderSplitPaneWithBorder renders the split pane with custom border and T-connectors
@@ -1599,7 +2058,7 @@ func (m BatchAssignmentModel) renderSplitPaneWithBorder() string {
 	var actualContentWidth int
 
 	contentWidth = m.splitContentWidth
-	content = m.splitPane.View()
+	content = m.splitPane.View().Content
 	lines = strings.Split(content, "\n")
 
 	// Measure actual content width from first line
@@ -1609,8 +2068,8 @@ func (m BatchAssignmentModel) renderSplitPaneWithBorder() string {
 
 	// Expected width of content from split pane:
 	// leftLineNum + leftContent + separator + rightLineNum + rightContent
-	leftLineNumWidth := m.splitPane.leftLineNumWidth
-	rightLineNumWidth := m.splitPane.rightLineNumWidth
+	leftLineNumWidth := m.splitPane.LeftLineNumWidth()
+	rightLineNumWidth := m.splitPane.RightLineNumWidth()
 	expectedContentWidth = leftLineNumWidth + contentWidth + 1 + rightLineNumWidth + contentWidth
 
 	// DEBUG: Log split pane rendering
@@ -1661,20 +2120,20 @@ func (m BatchAssignmentModel) renderSplitPaneWithBorder() string {
 
 // recalculateLayout updates all pane sizes
 func (m BatchAssignmentModel) recalculateLayout() BatchAssignmentModel {
-	var paneHeight int
+	var innerHeight int
 	var contextWidth int
 
 	// Calculate and cache all widths
 	m = m.calculateLayout()
-	paneHeight = m.calculatePaneHeight()
+	innerHeight = m.calculatePaneInnerHeight()
 
-	// SetSize receives content widths from cache
-	m.treePane = m.treePane.SetSize(m.treeContentWidth, paneHeight)
-	m.splitPane = m.splitPane.SetSize(m.splitContentWidth, paneHeight)
+	// SetSize receives content dimensions (inner, excluding borders)
+	m.treePane = m.treePane.SetSize(m.treeContentWidth, innerHeight)
+	m.splitPane = m.splitPane.SetSize(m.splitContentWidth, innerHeight)
 
 	// Context pane uses full width (spans both sides of what would be split pane)
-	contextWidth = m.splitPane.leftLineNumWidth + m.splitContentWidth + 1 + m.splitPane.rightLineNumWidth + m.splitContentWidth
-	m.contextPane = m.contextPane.SetSize(contextWidth, paneHeight)
+	contextWidth = m.splitPane.LeftLineNumWidth() + m.splitContentWidth + 1 + m.splitPane.RightLineNumWidth() + m.splitContentWidth
+	m.contextPane = m.contextPane.SetSize(contextWidth, innerHeight)
 
 	return m
 }
@@ -1684,7 +2143,7 @@ func (m BatchAssignmentModel) handleTreePaneFocus(msg tea.Msg) (BatchAssignmentM
 	var cmd tea.Cmd
 	var selectedFile dt.RelFilepath
 	var ok bool
-	var node *bubbletree.Node[BatchAssignmentNodeData]
+	var node *teatree.Node[BatchAssignmentNodeData]
 	var data *BatchAssignmentNodeData
 	var groupID int
 	var matched bool
@@ -1696,17 +2155,23 @@ func (m BatchAssignmentModel) handleTreePaneFocus(msg tea.Msg) (BatchAssignmentM
 		node = m.treePane.FocusedNode()
 		if node != nil {
 			data = node.Data()
-			if data != nil && (data.Kind == BANodeFile || data.Kind == BANodeDirectory) {
+			if data != nil && (data.Kind == BANodeFile || data.Kind == BANodeDirectory || data.Kind == BANodeCommitGroup || data.Kind == BANodeUnassigned) {
 				return m.assignTreeNodeToGroup(node, groupID)
 			}
 		}
 	}
 
-	// Remember previous selection
+	// Remember previous selection and tree width
 	previousFile := m.selectedFile
+	previousTreeWidth := m.treePane.LayoutWidth()
 
 	// Delegate to tree pane
 	m.treePane, cmd = m.treePane.Update(msg)
+
+	// Recalculate layout if tree width changed (e.g. expand/collapse)
+	if m.treePane.LayoutWidth() != previousTreeWidth {
+		m = m.recalculateLayout()
+	}
 
 	// Get focused node to determine content type
 	node = m.treePane.FocusedNode()
@@ -1743,7 +2208,7 @@ func (m BatchAssignmentModel) handleTreePaneFocus(msg tea.Msg) (BatchAssignmentM
 		m.showContextPane = true
 		m.showMessageEditor = false
 		m.selectedGroupID = 0
-		m = m.loadDirectoryContext(data.FilePath)
+		m = m.loadDirectoryContext(data.FilePath, data.GroupID)
 
 	case BANodeUnassigned:
 		// "Not Assigned" selected - show context pane with help
@@ -1759,7 +2224,7 @@ func (m BatchAssignmentModel) handleTreePaneFocus(msg tea.Msg) (BatchAssignmentM
 // assignTreeNodeToGroup assigns all blocks in a file or all files under a directory
 // to the specified commit group. This is triggered by pressing 1-8 or 0 while
 // a file or directory node is focused in the tree pane.
-func (m BatchAssignmentModel) assignTreeNodeToGroup(node *bubbletree.Node[BatchAssignmentNodeData], groupID int) (BatchAssignmentModel, tea.Cmd) {
+func (m BatchAssignmentModel) assignTreeNodeToGroup(node *teatree.Node[BatchAssignmentNodeData], groupID int) (BatchAssignmentModel, tea.Cmd) {
 	var files []dt.RelFilepath
 	var forked bool
 	var fileCount int
@@ -1777,16 +2242,26 @@ func (m BatchAssignmentModel) assignTreeNodeToGroup(node *bubbletree.Node[BatchA
 		return m, nil
 	}
 
-	// Assign all blocks in each file to the specified group
+	// Mutate CommitPlan (single source of truth)
+	batch := m.review.ActiveBatch()
+	if batch == nil {
+		return m, nil
+	}
+
 	for _, filePath := range files {
 		blockInfo, exists := m.fileBlocks[filePath]
 		if !exists || blockInfo == nil {
 			continue
 		}
 
-		// Assign all blocks in this file
-		for _, block := range blockInfo.Blocks {
-			block.SetAllLineGroupIDs(groupID)
+		if groupID == 0 {
+			// Clear assignments — remove file from batch
+			batch.ClearFileAssignments(filePath)
+		} else {
+			// Assign all blocks in this file to the specified group
+			for _, block := range blockInfo.Blocks {
+				batch.AssignBlockToGroup(filePath, block.Checksum, groupID, block.LineCount())
+			}
 		}
 		fileCount++
 	}
@@ -1795,36 +2270,50 @@ func (m BatchAssignmentModel) assignTreeNodeToGroup(node *bubbletree.Node[BatchA
 		return m, nil
 	}
 
-	m.Logger.Info("Assigned tree node to group",
+	m.Logger.Info("Assigned tree node to group via CommitBatch",
 		"node_kind", node.Data().Kind.String(),
 		"group_id", groupID,
 		"file_count", fileCount,
 	)
 
-	// Refresh gutter display if the currently selected file was affected
-	if blockInfo, exists := m.fileBlocks[m.selectedFile]; exists {
-		m = m.updateGutterFromBlocks(blockInfo)
+	// Update ALL file UI from CommitBatch
+	m = m.updateAllFileUI()
+
+	data := node.Data()
+
+	// Expand first-level children of the focused node so files are visible
+	// after bulk assignment from a parent (directory, group, or unassigned)
+	if data.Kind != BANodeFile {
+		for _, child := range node.Children() {
+			child.SetExpanded(true)
+		}
 	}
 
-	// Sync changes to batch structure
-	m = m.syncToBatch()
-
-	// Update divergence indicators in place (preserves tree expansion state)
-	m.treePane = m.treePane.UpdateDivergenceIndicators(m.fileBlocks)
+	// Recalculate layout since tree content changed (new nodes visible)
+	m = m.recalculateLayout()
 
 	// Build info message
-	data := node.Data()
+	var nodeName string
+	switch data.Kind {
+	case BANodeFile:
+		nodeName = string(data.FilePath.Base())
+	case BANodeCommitGroup, BANodeUnassigned:
+		nodeName = data.GroupName
+	default:
+		nodeName = string(data.FilePath.Base())
+	}
+
 	if groupID == 0 {
 		if data.Kind == BANodeFile {
-			infoMsg = fmt.Sprintf("Unassigned %s", data.FilePath.Base())
+			infoMsg = fmt.Sprintf("Unassigned %s", nodeName)
 		} else {
-			infoMsg = fmt.Sprintf("Unassigned %d files in %s", fileCount, data.FilePath.Base())
+			infoMsg = fmt.Sprintf("Unassigned %d files in %s", fileCount, nodeName)
 		}
 	} else {
 		if data.Kind == BANodeFile {
-			infoMsg = fmt.Sprintf("%s → commit #%d", data.FilePath.Base(), groupID)
+			infoMsg = fmt.Sprintf("%s → commit #%d", nodeName, groupID)
 		} else {
-			infoMsg = fmt.Sprintf("%d files in %s → commit #%d", fileCount, data.FilePath.Base(), groupID)
+			infoMsg = fmt.Sprintf("%d files in %s → commit #%d", fileCount, nodeName, groupID)
 		}
 	}
 
@@ -1834,7 +2323,7 @@ func (m BatchAssignmentModel) assignTreeNodeToGroup(node *bubbletree.Node[BatchA
 // collectFilesFromNode collects all file paths from a node.
 // For file nodes, returns a single-element slice.
 // For directory nodes, recursively collects all files underneath.
-func (m BatchAssignmentModel) collectFilesFromNode(node *bubbletree.Node[BatchAssignmentNodeData]) []dt.RelFilepath {
+func (m BatchAssignmentModel) collectFilesFromNode(node *teatree.Node[BatchAssignmentNodeData]) []dt.RelFilepath {
 	var files []dt.RelFilepath
 
 	data := node.Data()
@@ -1847,7 +2336,7 @@ func (m BatchAssignmentModel) collectFilesFromNode(node *bubbletree.Node[BatchAs
 		// Single file
 		files = append(files, data.FilePath)
 
-	case BANodeDirectory:
+	case BANodeDirectory, BANodeUnassigned, BANodeCommitGroup:
 		// Recursively collect files from children
 		for _, child := range node.Children() {
 			files = append(files, m.collectFilesFromNode(child)...)
@@ -1912,7 +2401,7 @@ func (m BatchAssignmentModel) handleCodePaneFocus(msg tea.Msg) (m2 BatchAssignme
 
 	// Delegate navigation to split pane
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch {
 		case key.Matches(msg, m.Keys.CodeUp):
 			m2.splitPane = m2.splitPane.ClearSelection()
@@ -1960,7 +2449,7 @@ end:
 // handleContextPaneFocus handles key events when the context pane has focus
 func (m BatchAssignmentModel) handleContextPaneFocus(msg tea.Msg) BatchAssignmentModel {
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch {
 		case key.Matches(msg, m.Keys.CodeUp):
 			m.contextPane = m.contextPane.ScrollUp()
@@ -1997,7 +2486,7 @@ func (m BatchAssignmentModel) handleContextPaneFocus(msg tea.Msg) BatchAssignmen
 
 // lineGroupIDFromKeyMsg extracts a group ID from a key message if it matches a line assignment key (1-8, 0)
 func (m BatchAssignmentModel) lineGroupIDFromKeyMsg(msg tea.Msg) (groupID int, matched bool) {
-	keyMsg, ok := msg.(tea.KeyMsg)
+	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return 0, false
 	}
@@ -2028,7 +2517,7 @@ func (m BatchAssignmentModel) lineGroupIDFromKeyMsg(msg tea.Msg) (groupID int, m
 
 // blockGroupIDFromKeyMsg extracts a group ID from a key message if it matches a block assignment key (Alt+1-8, Alt+0)
 func (m BatchAssignmentModel) blockGroupIDFromKeyMsg(msg tea.Msg) (groupID int, matched bool) {
-	keyMsg, ok := msg.(tea.KeyMsg)
+	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return 0, false
 	}
@@ -2057,29 +2546,37 @@ func (m BatchAssignmentModel) blockGroupIDFromKeyMsg(msg tea.Msg) (groupID int, 
 	}
 }
 
-// getCommitFiles returns the list of files marked for commit
+// getCommitFiles returns the list of files from the active batch's FileAssignments
 func (m BatchAssignmentModel) getCommitFiles() (files []dt.RelFilepath) {
-	var batch *gompkg.CommitBatch
-	var fileSet map[dt.RelFilepath]bool
-
-	batch = m.review.ActiveBatch()
+	batch := m.review.ActiveBatch()
 	if batch == nil {
 		return []dt.RelFilepath{}
 	}
 
-	fileSet = make(map[dt.RelFilepath]bool)
-	for _, group := range batch.Groups {
-		for _, assignment := range group.Assignments {
-			fileSet[assignment.FilePath] = true
-		}
-	}
-
-	files = make([]dt.RelFilepath, 0, len(fileSet))
-	for file := range fileSet {
-		files = append(files, file)
+	files = make([]dt.RelFilepath, 0, len(batch.FileAssignments))
+	for _, assignment := range batch.FileAssignments {
+		files = append(files, assignment.FilePath)
 	}
 
 	return files
+}
+
+// unionFileLists returns the union of two file lists with no duplicates.
+func unionFileLists(a, b []dt.RelFilepath) (result []dt.RelFilepath) {
+	seen := make(map[dt.RelFilepath]bool, len(a)+len(b))
+	for _, f := range a {
+		if !seen[f] {
+			seen[f] = true
+			result = append(result, f)
+		}
+	}
+	for _, f := range b {
+		if !seen[f] {
+			seen[f] = true
+			result = append(result, f)
+		}
+	}
+	return result
 }
 
 // loadDiffData loads diff data for all commit files
@@ -2094,12 +2591,10 @@ func (m BatchAssignmentModel) loadDiffData(files []dt.RelFilepath) (err error) {
 		goto end
 	}
 
-	// Build map of saved assignments (convert FileAssignment to FileBlockAssignment alias)
+	// Build map of saved assignments from batch's flat FileAssignments
 	savedAssignments = make(map[dt.RelFilepath]*gompkg.FileBlockAssignment)
-	for _, group := range batch.Groups {
-		for _, assignment := range group.Assignments {
-			savedAssignments[assignment.FilePath] = assignment
-		}
+	for _, assignment := range batch.FileAssignments {
+		savedAssignments[assignment.FilePath] = assignment
 	}
 
 	// Load block info for each file
@@ -2111,6 +2606,12 @@ func (m BatchAssignmentModel) loadDiffData(files []dt.RelFilepath) (err error) {
 			goto end
 		}
 		m.fileBlocks[file] = blockInfo
+
+		// Ensure every runtime block has an explicit BlockAssignment entry.
+		// Without this, blocks lacking stored assignments are implicitly treated
+		// as group 0 by GetGroupIDsForFile, causing files to persist under
+		// "Not Assigned" even after the user assigns all visible lines.
+		batch.EnsureBlockAssignments(file, blockInfo.Blocks)
 	}
 
 end:
@@ -2123,24 +2624,30 @@ end:
 func (m BatchAssignmentModel) updateGutterFromBlocks(blockInfo *gompkg.FileBlockInfo) BatchAssignmentModel {
 	var rowCount int
 	var gutterChars []rune
-	var gutterColors []lipgloss.Color
-	var row SplitPaneRow
+	var gutterColors []color.Color
+	var row teadiffview.SplitPaneRow
 	var block *gompkg.ChangeBlockInfo
 	var rowIdx int
 	var groupID int
+	var batch *gompkg.CommitBatch
+
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		return m
+	}
 
 	// Get total rows in split pane
 	rowCount = m.splitPane.RowCount()
 
 	// Initialize gutter arrays
 	gutterChars = make([]rune, rowCount)
-	gutterColors = make([]lipgloss.Color, rowCount)
+	gutterColors = make([]color.Color, rowCount)
 
 	for rowIdx = range gutterChars {
 		gutterChars[rowIdx] = ' '
 	}
 
-	// Mark rows based on per-line block assignments
+	// Mark rows based on per-line block assignments from CommitBatch
 	// Each row has a BlockIndex (1-based) indicating which ChangeBlock it belongs to
 	// BlockIndex 0 means unchanged line (no assignment)
 	// LineOffset indicates which line within the block (for per-line assignments)
@@ -2155,15 +2662,15 @@ func (m BatchAssignmentModel) updateGutterFromBlocks(blockInfo *gompkg.FileBlock
 			continue
 		}
 
-		// Get the group ID for this specific line within the block
-		groupID = block.GetLineGroupID(row.LineOffset)
+		// Get the group ID for this specific line from CommitBatch
+		groupID = batch.GetLineGroupID(m.selectedFile, block.Checksum, row.LineOffset)
 		if groupID == 0 {
 			continue // Unassigned line
 		}
 
 		// Mark this row with the group indicator
 		gutterChars[rowIdx] = rune('0' + groupID)
-		gutterColors[rowIdx] = CommitGroupColors[(groupID-1)%len(CommitGroupColors)]
+		gutterColors[rowIdx] = teadiffview.CommitGroupColors[(groupID-1)%len(teadiffview.CommitGroupColors)]
 	}
 
 	m.splitPane = m.splitPane.SetGutter(gutterChars, gutterColors)
@@ -2171,117 +2678,36 @@ func (m BatchAssignmentModel) updateGutterFromBlocks(blockInfo *gompkg.FileBlock
 	return m
 }
 
-// syncToBatch updates block assignments in the batch WITHOUT moving files between groups.
-// Files stay in their current group; only their block assignments are updated.
-// This preserves the tree structure while tracking where blocks are actually assigned.
-func (m BatchAssignmentModel) syncToBatch() BatchAssignmentModel {
-	var activeBatch *gompkg.CommitBatch
-	var blockInfo *gompkg.FileBlockInfo
-	var ok bool
+// updateFileUI refreshes UI state for a single file after assignment changes.
+// Ensures file node is in the correct tree group, updates divergence indicators,
+// and refreshes gutter display if the file is currently selected.
+func (m BatchAssignmentModel) updateFileUI(filePath dt.RelFilepath) BatchAssignmentModel {
+	// Update UI: ensure file node is in the correct tree group
+	m.treePane = m.treePane.EnsureFileInTree(filePath)
 
-	activeBatch = m.review.ActiveBatch()
-	if activeBatch == nil {
-		return m
-	}
+	// Update divergence indicators
+	m.treePane = m.treePane.UpdateDivergenceIndicators()
 
-	// Update block assignments for each file in its current group
-	// Files stay where they are - we only update their block-level assignments
-	for _, group := range activeBatch.Groups {
-		for _, assignment := range group.Assignments {
-			blockInfo, ok = m.fileBlocks[assignment.FilePath]
-			if !ok {
-				continue
-			}
-
-			// Update blocks with ALL current assignments (blocks may point to different groups)
-			assignment.Blocks = make([]*gompkg.BlockAssignment, 0)
-			for _, block := range blockInfo.Blocks {
-				dominantGroupID := block.GetDominantGroupID()
-				if dominantGroupID != 0 {
-					assignment.Blocks = append(assignment.Blocks, &gompkg.BlockAssignment{
-						Index:    block.Index,
-						Type:     block.Type.String(),
-						Checksum: block.Checksum,
-						GroupID:  dominantGroupID,
-					})
-				}
-			}
-			assignment.Checksum = blockInfo.FileChecksum
+	if filePath == m.selectedFile {
+		blockInfo := m.fileBlocks[filePath]
+		if blockInfo != nil {
+			m = m.updateGutterFromBlocks(blockInfo)
 		}
 	}
 
 	return m
 }
 
-// reorganizeBatch moves files to their dominant group based on current block assignments.
-// Called when user presses 'r' to reorganize the tree.
-func (m BatchAssignmentModel) reorganizeBatch() BatchAssignmentModel {
-	var activeBatch *gompkg.CommitBatch
-	var assignments []*gompkg.FileAssignment
-	var groupAssignments map[int][]*gompkg.FileAssignment
-	var fileDominantGroup map[dt.RelFilepath]int
-	var path dt.RelFilepath
-	var blockInfo *gompkg.FileBlockInfo
-
-	activeBatch = m.review.ActiveBatch()
-	if activeBatch == nil {
-		return m
+// updateAllFileUI refreshes UI state for all files after bulk assignment changes.
+func (m BatchAssignmentModel) updateAllFileUI() BatchAssignmentModel {
+	for filePath := range m.fileBlocks {
+		m.treePane = m.treePane.EnsureFileInTree(filePath)
 	}
+	m.treePane = m.treePane.UpdateDivergenceIndicators()
 
-	// Extract current assignments from fileBlocks
-	assignments = gompkg.ExtractBlockAssignments(m.fileBlocks)
-
-	// Find dominant group for each file (group with most assigned blocks)
-	fileDominantGroup = make(map[dt.RelFilepath]int)
-	for _, assignment := range assignments {
-		// Count blocks per group
-		groupBlockCounts := make(map[int]int)
-		for _, block := range assignment.Blocks {
-			if block.GroupID != 0 {
-				groupBlockCounts[block.GroupID]++
-			}
-		}
-
-		// Find dominant group (most blocks)
-		maxCount := 0
-		dominantGroup := 0
-		for gid, count := range groupBlockCounts {
-			if count > maxCount {
-				maxCount = count
-				dominantGroup = gid
-			}
-		}
-		if dominantGroup != 0 {
-			fileDominantGroup[assignment.FilePath] = dominantGroup
-		}
-	}
-
-	// Rebuild group assignments - each file goes to its dominant group only
-	groupAssignments = make(map[int][]*gompkg.FileAssignment)
-	for _, assignment := range assignments {
-		dominantGroup := fileDominantGroup[assignment.FilePath]
-		if dominantGroup != 0 {
-			groupAssignments[dominantGroup] = append(groupAssignments[dominantGroup], assignment)
-		}
-	}
-
-	// Handle unassigned files - keep in first group
-	if len(activeBatch.Groups) > 0 {
-		firstGroupID := activeBatch.Groups[0].ID
-		for path, blockInfo = range m.fileBlocks {
-			if _, exists := fileDominantGroup[path]; !exists {
-				groupAssignments[firstGroupID] = append(groupAssignments[firstGroupID], &gompkg.FileAssignment{
-					FilePath: path,
-					Checksum: blockInfo.FileChecksum,
-					Blocks:   make([]*gompkg.BlockAssignment, 0),
-				})
-			}
-		}
-	}
-
-	// Update batch with reorganized assignments
-	for _, group := range activeBatch.Groups {
-		group.Assignments = groupAssignments[group.ID]
+	blockInfo := m.fileBlocks[m.selectedFile]
+	if blockInfo != nil {
+		m = m.updateGutterFromBlocks(blockInfo)
 	}
 
 	return m
@@ -2318,19 +2744,19 @@ func (m BatchAssignmentModel) requestImmediateSaveCmd() tea.Cmd {
 }
 
 // treeBorderColor returns the border color for the tree pane based on focus
-func (m BatchAssignmentModel) treeBorderColor() lipgloss.Color {
+func (m BatchAssignmentModel) treeBorderColor() color.Color {
 	if m.focusedPane == FocusTree {
-		return lipgloss.Color(CyanColor)
+		return m.palette.System.FocusBorder
 	}
-	return lipgloss.Color(GrayColor)
+	return m.palette.System.Border
 }
 
 // currentPaneBorderColor returns the border color for the current pane based on focus
-func (m BatchAssignmentModel) currentPaneBorderColor() lipgloss.Color {
+func (m BatchAssignmentModel) currentPaneBorderColor() color.Color {
 	if m.focusedPane == FocusCode {
-		return lipgloss.Color(CyanColor)
+		return m.palette.System.FocusBorder
 	}
-	return lipgloss.Color(GrayColor)
+	return m.palette.System.Border
 }
 
 // requestGrouping creates a tea.Cmd that requests AI grouping suggestions
@@ -2375,6 +2801,9 @@ func (m BatchAssignmentModel) openBatchSelector() BatchAssignmentModel {
 
 	items = make([]BatchListItem, 0, len(m.review.Batches))
 	for _, batch = range m.review.Batches {
+		if batch.Archived {
+			continue
+		}
 		items = append(items, BatchListItem{
 			batch:    batch,
 			isActive: batch.ID == m.review.ActiveBatchID,
@@ -2394,6 +2823,9 @@ func (m BatchAssignmentModel) refreshBatchListItems() BatchAssignmentModel {
 
 	items = make([]BatchListItem, 0, len(m.review.Batches))
 	for _, batch = range m.review.Batches {
+		if batch.Archived {
+			continue
+		}
 		items = append(items, BatchListItem{
 			batch:    batch,
 			isActive: batch.ID == m.review.ActiveBatchID,
@@ -2426,10 +2858,7 @@ func (m BatchAssignmentModel) switchToBatch(batchID int) (BatchAssignmentModel, 
 	// Check if we're switching to the same batch
 	sameBatch = (batchID == m.review.ActiveBatchID)
 
-	// 1. Sync current state to active batch before switching
-	m = m.syncToBatch()
-
-	// 2. Set new active batch ID
+	// 1. Set new active batch ID (data is already in CommitBatch — no sync needed)
 	m.review.ActiveBatchID = batchID
 
 	// 3. Reload fileBlocks from new batch's assignments
@@ -2447,20 +2876,20 @@ func (m BatchAssignmentModel) switchToBatch(batchID int) (BatchAssignmentModel, 
 
 	// 5. Only rebuild tree if switching to a DIFFERENT batch
 	if !sameBatch {
-		m.treePane = m.treePane.SetViewMode(m.review.ViewMode)
+		m.treePane = m.treePane.RebuildTree()
 		// Recalculate layout to restore tree width
 		m = m.recalculateLayout()
 	}
 
 	// DEBUG: Log tree state after switch
-	treeView := m.treePane.View()
+	treeViewContent := m.treePane.View().Content
 	treeFiles := len(files)
 	m.Logger.Info("Switched to batch",
 		"batch_id", batchID,
 		"same", sameBatch,
 		"fileCount", treeFiles,
-		"treeViewEmpty", treeView == "",
-		"treeViewLen", len(treeView),
+		"treeViewEmpty", treeViewContent == "",
+		"treeViewLen", len(treeViewContent),
 	)
 
 	// 6. Trigger save
@@ -2473,7 +2902,6 @@ func (m BatchAssignmentModel) createNewBatch() (BatchAssignmentModel, tea.Cmd) {
 	var newBatch *gompkg.CommitBatch
 	var currentBatch *gompkg.CommitBatch
 	var newID int
-	var defaultGroup *gompkg.CommitGroup
 
 	// Generate new ID
 	newID = m.review.NextBatchID()
@@ -2490,33 +2918,23 @@ func (m BatchAssignmentModel) createNewBatch() (BatchAssignmentModel, tea.Cmd) {
 		CreatedAt: time.Now(),
 	}
 
-	// Create a default group and copy file paths (but not block assignments)
+	// Copy file paths (but not block assignments) to batch-level FileAssignments
 	if currentBatch != nil {
-		// Collect all unique file paths from current batch
-		fileSet := make(map[dt.RelFilepath]bool)
-		for _, group := range currentBatch.Groups {
-			for _, assignment := range group.Assignments {
-				fileSet[assignment.FilePath] = true
-			}
-		}
-
-		// Create default group with unassigned files
-		defaultGroup = &gompkg.CommitGroup{
-			ID:          1,
-			Name:        "Unassigned",
-			Candidates:  gompkg.NewMessageCandidateSet(),
-			Assignments: make([]*gompkg.FileAssignment, 0, len(fileSet)),
-		}
-
-		for filePath := range fileSet {
-			defaultGroup.Assignments = append(defaultGroup.Assignments, &gompkg.FileAssignment{
-				FilePath: filePath,
-				Checksum: "", // Will be computed when loaded
+		newBatch.FileAssignments = make([]*gompkg.FileAssignment, 0, len(currentBatch.FileAssignments))
+		for _, assignment := range currentBatch.FileAssignments {
+			newBatch.FileAssignments = append(newBatch.FileAssignments, &gompkg.FileAssignment{
+				FilePath: assignment.FilePath,
+				Checksum: "",
 				Blocks:   make([]*gompkg.BlockAssignment, 0),
 			})
 		}
 
-		newBatch.Groups = append(newBatch.Groups, defaultGroup)
+		// Create a default group
+		newBatch.Groups = append(newBatch.Groups, &gompkg.CommitGroup{
+			ID:         1,
+			Name:       "Unassigned",
+			Candidates: gompkg.NewMessageCandidateSet(),
+		})
 	}
 
 	// Add to review
@@ -2664,7 +3082,7 @@ func (m BatchAssignmentModel) showBatchRecommendationModal(batch *gompkg.CommitB
 	for i, g := range batch.Groups {
 		groups[i] = RecommendedGroup{
 			Name:      g.Name,
-			FileCount: len(g.Assignments),
+			FileCount: len(batch.FilePathsForGroup(g.ID)),
 		}
 	}
 
@@ -2760,16 +3178,6 @@ func (m BatchAssignmentModel) handleRecommendationAccepted(saveFirst bool) (Batc
 		m = m.applyRecommendationToFileBlocks(m.lastRecommendation)
 	}
 
-	// Auto-switch to commit-first view for workflow progression
-	// This helps the user focus on reviewing commits after accepting recommendations
-	if m.review.ViewMode != gompkg.CommitFirstView {
-		m.treePane = m.treePane.SetViewMode(gompkg.CommitFirstView)
-		m.review.ViewMode = gompkg.CommitFirstView
-		m.treeContentWidth = 0 // Reset so layout recalculates
-		m = m.recalculateLayout()
-		m.Logger.Info("Auto-switched to commit-first view after accepting recommendation")
-	}
-
 	// Clear the cached recommendation (user has acted on it)
 	m.lastRecommendation = nil
 	m.lastRecommendationBatchID = 0
@@ -2829,14 +3237,16 @@ func (m BatchAssignmentModel) handleRecommendationRegenerate() (BatchAssignmentM
 
 // hasAnyAssignments returns true if any blocks have been assigned to a group
 func (m BatchAssignmentModel) hasAnyAssignments() bool {
-	var path dt.RelFilepath
-	var blockInfo *gompkg.FileBlockInfo
-	var block *gompkg.ChangeBlockInfo
+	var batch *gompkg.CommitBatch
 
-	for path = range m.fileBlocks {
-		blockInfo = m.fileBlocks[path]
-		for _, block = range blockInfo.Blocks {
-			if block.IsAssigned() {
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		return false
+	}
+
+	for path, blockInfo := range m.fileBlocks {
+		for _, block := range blockInfo.Blocks {
+			if batch.IsBlockAssigned(path, block.Checksum) {
 				return true
 			}
 		}
@@ -2856,47 +3266,18 @@ func (m BatchAssignmentModel) saveCurrentBatchAsNew() BatchAssignmentModel {
 		return m
 	}
 
-	// Sync current state to the batch before copying
-	m = m.syncToBatch()
-
 	// Generate new batch ID
 	newID = m.review.NextBatchID()
 
 	// Deep copy the current batch with a new ID
 	newBatch = &gompkg.CommitBatch{
-		ID:            newID,
-		Source:        gompkg.UserSource,
-		ContextPrompt: currentBatch.ContextPrompt,
-		Label:         fmt.Sprintf("Saved Batch #%d", newID),
-		Groups:        make([]*gompkg.CommitGroup, len(currentBatch.Groups)),
-		CreatedAt:     time.Now(),
-	}
-
-	// Deep copy groups
-	for i, group := range currentBatch.Groups {
-		newGroup := &gompkg.CommitGroup{
-			ID:          group.ID,
-			Name:        group.Name,
-			Candidates:  group.Candidates.Clone(),
-			Assignments: make([]*gompkg.FileAssignment, len(group.Assignments)),
-		}
-		for j, assignment := range group.Assignments {
-			newAssignment := &gompkg.FileAssignment{
-				FilePath: assignment.FilePath,
-				Checksum: assignment.Checksum,
-				Blocks:   make([]*gompkg.BlockAssignment, len(assignment.Blocks)),
-			}
-			for k, block := range assignment.Blocks {
-				newAssignment.Blocks[k] = &gompkg.BlockAssignment{
-					Index:    block.Index,
-					Type:     block.Type,
-					Checksum: block.Checksum,
-					GroupID:  block.GroupID,
-				}
-			}
-			newGroup.Assignments[j] = newAssignment
-		}
-		newBatch.Groups[i] = newGroup
+		ID:              newID,
+		Source:          gompkg.UserSource,
+		ContextPrompt:   currentBatch.ContextPrompt,
+		Label:           fmt.Sprintf("Saved Batch #%d", newID),
+		Groups:          m.deepCopyGroups(currentBatch.Groups),
+		FileAssignments: deepCopyFileAssignments(currentBatch.FileAssignments),
+		CreatedAt:       time.Now(),
 	}
 
 	// Add new batch to review (don't switch to it)
@@ -2910,48 +3291,23 @@ func (m BatchAssignmentModel) saveCurrentBatchAsNew() BatchAssignmentModel {
 // applyRecommendationToFileBlocks applies the file→group mapping from a recommendation
 // to the current fileBlocks. This assigns all blocks in each file to the recommended group.
 func (m BatchAssignmentModel) applyRecommendationToFileBlocks(rec *gompkg.CommitRecommendation) BatchAssignmentModel {
-	var path dt.RelFilepath
-	var groupID int
-	var blockInfo *gompkg.FileBlockInfo
-	var block *gompkg.ChangeBlockInfo
+	var batch *gompkg.CommitBatch
 
 	if rec == nil {
 		return m
 	}
 
-	// Apply the file→group mapping from the recommendation
-	for path, groupID = range rec.FileBlocks {
-		blockInfo = m.fileBlocks[path]
-		if blockInfo == nil {
-			m.Logger.Warn("File not found in fileBlocks", "path", path)
-			continue
-		}
-
-		// Assign all blocks in this file to the recommended group
-		for _, block = range blockInfo.Blocks {
-			block.SetAllLineGroupIDs(groupID)
-		}
-
-		m.Logger.Debug("Applied recommendation to file",
-			"path", path,
-			"group_id", groupID,
-			"block_count", len(blockInfo.Blocks),
-		)
+	// Mutate CommitPlan (single source of truth)
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		return m
 	}
-
-	// Refresh gutter for currently selected file
-	blockInfo = m.fileBlocks[m.selectedFile]
-	if blockInfo != nil {
-		m = m.updateGutterFromBlocks(blockInfo)
-	}
+	batch.ApplyRecommendation(rec, m.fileBlocks)
 
 	// Rebuild tree to reflect new assignments
-	m.treePane = m.treePane.SetViewMode(m.review.ViewMode)
+	m.treePane = m.treePane.RebuildTree()
 
-	// Sync changes to the batch structure
-	m = m.syncToBatch()
-
-	m.Logger.Info("Applied recommendation to fileBlocks",
+	m.Logger.Info("Applied recommendation via CommitBatch",
 		"files_mapped", len(rec.FileBlocks),
 	)
 
@@ -3014,37 +3370,45 @@ func (m BatchAssignmentModel) forkBatchIfNeeded() (BatchAssignmentModel, bool) {
 // deepCopyGroups creates a deep copy of commit groups
 func (m BatchAssignmentModel) deepCopyGroups(groups []*gompkg.CommitGroup) []*gompkg.CommitGroup {
 	var copied []*gompkg.CommitGroup
-	var newGroup *gompkg.CommitGroup
 	var group *gompkg.CommitGroup
 	var i int
 
 	copied = make([]*gompkg.CommitGroup, len(groups))
 	for i, group = range groups {
-		newGroup = &gompkg.CommitGroup{
-			ID:          group.ID,
-			Name:        group.Name,
-			Candidates:  group.Candidates.Clone(),
-			Assignments: make([]*gompkg.FileAssignment, len(group.Assignments)),
+		copied[i] = &gompkg.CommitGroup{
+			ID:         group.ID,
+			Name:       group.Name,
+			Candidates: group.Candidates.Clone(),
 		}
-		for j, assignment := range group.Assignments {
-			newAssignment := &gompkg.FileAssignment{
-				FilePath: assignment.FilePath,
-				Checksum: assignment.Checksum,
-				Blocks:   make([]*gompkg.BlockAssignment, len(assignment.Blocks)),
-			}
-			for k, block := range assignment.Blocks {
-				newAssignment.Blocks[k] = &gompkg.BlockAssignment{
-					Index:    block.Index,
-					Type:     block.Type,
-					Checksum: block.Checksum,
-					GroupID:  block.GroupID,
-				}
-			}
-			newGroup.Assignments[j] = newAssignment
-		}
-		copied[i] = newGroup
 	}
 
+	return copied
+}
+
+// deepCopyFileAssignments creates a deep copy of file assignments
+func deepCopyFileAssignments(assignments []*gompkg.FileAssignment) []*gompkg.FileAssignment {
+	copied := make([]*gompkg.FileAssignment, len(assignments))
+	for i, assignment := range assignments {
+		newAssignment := &gompkg.FileAssignment{
+			FilePath: assignment.FilePath,
+			Checksum: assignment.Checksum,
+			Blocks:   make([]*gompkg.BlockAssignment, len(assignment.Blocks)),
+		}
+		for k, block := range assignment.Blocks {
+			ba := &gompkg.BlockAssignment{
+				Index:    block.Index,
+				Type:     block.Type,
+				Checksum: block.Checksum,
+				GroupID:  block.GroupID,
+			}
+			if block.LineGroupIDs != nil {
+				ba.LineGroupIDs = make([]int, len(block.LineGroupIDs))
+				copy(ba.LineGroupIDs, block.LineGroupIDs)
+			}
+			newAssignment.Blocks[k] = ba
+		}
+		copied[i] = newAssignment
+	}
 	return copied
 }
 
@@ -3077,33 +3441,48 @@ func (m BatchAssignmentModel) loadCommitGroupContext(groupID int) BatchAssignmen
 		return m
 	}
 
+	groupFiles := batch.FilePathsForGroup(groupID)
 	ctx := &CommitGroupContext{
 		GroupID:   groupID,
 		GroupName: group.Name,
-		Files:     make([]FileChangeSummary, 0, len(group.Assignments)),
+		Files:     make([]FileChangeSummary, 0, len(groupFiles)),
 	}
 
 	// Build file summaries
-	for _, assignment := range group.Assignments {
-		fileChanges, err = m.repo.GetFileChanges(m.context, assignment.FilePath)
+	for _, filePath := range groupFiles {
+		fileChanges, err = m.repo.GetFileChanges(m.context, filePath)
 		if err != nil {
-			m.Logger.Warn("Failed to get file changes", "path", assignment.FilePath, "error", err)
+			m.Logger.Warn("Failed to get file changes", "path", filePath, "error", err)
 			continue
 		}
 
 		summary := BuildFileSummary(fileChanges)
 
-		// Populate divergent groups from fileBlocks
-		if blockInfo, ok := m.fileBlocks[assignment.FilePath]; ok {
-			divergentGroups := blockInfo.GetDivergentGroups(groupID)
-			if len(divergentGroups) > 0 {
-				summary.DivergentGroups = make(map[int]int)
-				// Count lines assigned to each divergent group
+		// Populate divergent groups from CommitBatch
+		allGroupIDs := batch.GetAllGroupIDsForFile(filePath)
+		var divergentGroupIDs []int
+		for _, gid := range allGroupIDs {
+			if gid != groupID {
+				divergentGroupIDs = append(divergentGroupIDs, gid)
+			}
+		}
+		if len(divergentGroupIDs) > 0 {
+			summary.DivergentGroups = make(map[int]int)
+			// Count lines assigned to each divergent group
+			if blockInfo, ok := m.fileBlocks[filePath]; ok {
 				for _, block := range blockInfo.Blocks {
-					for _, lineGID := range block.LineGroupIDs {
-						if lineGID != 0 && lineGID != groupID {
-							summary.DivergentGroups[lineGID]++
+					ba := batch.FindBlockAssignment(filePath, block.Checksum)
+					if ba == nil {
+						continue
+					}
+					if ba.LineGroupIDs != nil {
+						for _, lineGID := range ba.LineGroupIDs {
+							if lineGID != 0 && lineGID != groupID {
+								summary.DivergentGroups[lineGID]++
+							}
 						}
+					} else if ba.GroupID != 0 && ba.GroupID != groupID {
+						summary.DivergentGroups[ba.GroupID] += block.LineCount()
 					}
 				}
 			}
@@ -3118,8 +3497,9 @@ func (m BatchAssignmentModel) loadCommitGroupContext(groupID int) BatchAssignmen
 	return m
 }
 
-// loadDirectoryContext loads context data for a directory node
-func (m BatchAssignmentModel) loadDirectoryContext(dirPath dt.RelFilepath) BatchAssignmentModel {
+// loadDirectoryContext loads context data for a directory node.
+// groupID filters to files assigned to that commit group (0 = all files).
+func (m BatchAssignmentModel) loadDirectoryContext(dirPath dt.RelFilepath, groupID int) BatchAssignmentModel {
 	var batch *gompkg.CommitBatch
 	var filesUnderDir []dt.RelFilepath
 	var fileChanges *gitutils.FileChanges
@@ -3130,8 +3510,8 @@ func (m BatchAssignmentModel) loadDirectoryContext(dirPath dt.RelFilepath) Batch
 		return m
 	}
 
-	// Get all files under this directory
-	filesUnderDir = m.getFilesUnderDirectory(batch, dirPath)
+	// Get files under this directory, filtered by group if specified
+	filesUnderDir = m.getFilesUnderDirectory(batch, dirPath, groupID)
 
 	ctx := &DirectoryContext{
 		DirPath:    dirPath,
@@ -3192,10 +3572,13 @@ func (m BatchAssignmentModel) loadUnassignedContext() BatchAssignmentModel {
 	return m
 }
 
-// getFilesUnderDirectory returns all files under the specified directory from the current batch
-func (m BatchAssignmentModel) getFilesUnderDirectory(batch *gompkg.CommitBatch, dirPath dt.RelFilepath) []dt.RelFilepath {
+// getFilesUnderDirectory returns files under the specified directory from the current batch.
+// When groupID > 0, only files assigned to that commit group are returned.
+// When groupID == 0, all files under the directory are returned.
+func (m BatchAssignmentModel) getFilesUnderDirectory(batch *gompkg.CommitBatch, dirPath dt.RelFilepath, groupID int) []dt.RelFilepath {
 	var files []dt.RelFilepath
 	var dirPrefix string
+	var candidates []dt.RelFilepath
 
 	if batch == nil {
 		return files
@@ -3208,13 +3591,20 @@ func (m BatchAssignmentModel) getFilesUnderDirectory(batch *gompkg.CommitBatch, 
 		dirPrefix = "" // Root directory, match all
 	}
 
-	// Collect all files that are under this directory
-	for _, group := range batch.Groups {
-		for _, assignment := range group.Assignments {
-			filePath := string(assignment.FilePath)
-			if dirPrefix == "" || strings.HasPrefix(filePath, dirPrefix) {
-				files = append(files, assignment.FilePath)
-			}
+	// Get candidate files: filtered by group or all
+	if groupID > 0 {
+		candidates = batch.FilePathsForGroup(groupID)
+	} else {
+		candidates = make([]dt.RelFilepath, 0, len(batch.FileAssignments))
+		for _, assignment := range batch.FileAssignments {
+			candidates = append(candidates, assignment.FilePath)
+		}
+	}
+
+	// Filter by directory prefix
+	for _, filePath := range candidates {
+		if dirPrefix == "" || strings.HasPrefix(string(filePath), dirPrefix) {
+			files = append(files, filePath)
 		}
 	}
 
@@ -3226,20 +3616,17 @@ func (m BatchAssignmentModel) renderContextPaneWithBorder() string {
 	var content string
 	var paneHeight int
 
-	content = m.contextPane.View()
+	content = m.contextPane.View().Content
 	paneHeight = m.calculatePaneHeight()
 
-	// Calculate width to match split pane total width
-	// Split pane total: 2 (borders) + leftLineNumWidth + splitContentWidth + 1 (separator) + rightLineNumWidth + splitContentWidth
-	// For lipgloss: Width() includes padding but excludes border
-	// So Width = splitTotalWidth - borderWidth (2)
+	// Width() includes padding but excludes border (lipgloss v1 semantics still in use for width)
 	borderWidth := 2 // 1 left + 1 right
 	styleWidth := m.splitTotalWidth - borderWidth
 
 	// Determine border color based on focus state
-	borderColor := lipgloss.Color(GrayColor)
+	var borderColor color.Color = m.palette.System.Border
 	if m.focusedPane == FocusCode && m.showContextPane {
-		borderColor = lipgloss.Color(CyanColor)
+		borderColor = m.palette.System.FocusBorder
 	}
 
 	style := lipgloss.NewStyle().
@@ -3286,8 +3673,8 @@ func (m BatchAssignmentModel) loadMessageEditor(groupID int) BatchAssignmentMode
 	m.messageEditor = m.messageEditor.SetCandidates(group.Candidates)
 
 	// Update size based on current layout
-	contextWidth := m.splitPane.leftLineNumWidth + m.splitContentWidth + 1 + m.splitPane.rightLineNumWidth + m.splitContentWidth
-	m.messageEditor = m.messageEditor.SetSize(contextWidth, m.calculatePaneHeight())
+	contextWidth := m.splitPane.LeftLineNumWidth() + m.splitContentWidth + 1 + m.splitPane.RightLineNumWidth() + m.splitContentWidth
+	m.messageEditor = m.messageEditor.SetSize(contextWidth, m.calculatePaneInnerHeight())
 
 	return m
 }
@@ -3297,22 +3684,20 @@ func (m BatchAssignmentModel) renderMessageEditorWithBorder() string {
 	var content string
 	var paneHeight int
 
-	content = m.messageEditor.View()
+	content = m.messageEditor.View().Content
 	paneHeight = m.calculatePaneHeight()
 
-	// Calculate width to match split pane total width
-	// For lipgloss: Width() includes padding but excludes border
-	// So Width = splitTotalWidth - borderWidth (2)
+	// Width() includes padding but excludes border (lipgloss v1 semantics still in use for width)
 	borderWidth := 2 // 1 left + 1 right
 	styleWidth := m.splitTotalWidth - borderWidth
 
 	// Determine border color based on focus and edit state
-	borderColor := lipgloss.Color(GrayColor)
+	var borderColor color.Color = m.palette.System.Border
 	if m.focusedPane == FocusCode && m.showMessageEditor {
-		borderColor = lipgloss.Color(CyanColor)
+		borderColor = m.palette.System.FocusBorder
 	}
 	if m.messageEditor.IsEditing() {
-		borderColor = lipgloss.Color("220") // Yellow for edit mode
+		borderColor = m.palette.System.EditBg // Yellow border for edit mode
 	}
 
 	style := lipgloss.NewStyle().
@@ -3499,4 +3884,683 @@ func (m BatchAssignmentModel) syncMessageToBatch(groupID int) BatchAssignmentMod
 	}
 
 	return m
+}
+
+// =============================================================================
+// Commit Message Generation
+// =============================================================================
+
+// handleGenerateMessage starts async AI commit message generation for a group.
+// Shows loading state in the editor and dispatches the generation command.
+func (m BatchAssignmentModel) handleGenerateMessage(groupID int) (BatchAssignmentModel, tea.Cmd) {
+	var batch *gompkg.CommitBatch
+	var group *gompkg.CommitGroup
+
+	// Prevent duplicate requests
+	if m.messageGenerationInProgress {
+		m.Logger.Info("Message generation already in progress, ignoring")
+		return m, nil
+	}
+
+	// Find the group
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		m.Logger.Warn("No active batch for message generation")
+		return m, nil
+	}
+
+	for _, g := range batch.Groups {
+		if g.ID == groupID {
+			group = g
+			break
+		}
+	}
+
+	if group == nil {
+		m.Logger.Warn("Group not found for message generation", "group_id", groupID)
+		return m, nil
+	}
+
+	// Check that group has file assignments
+	groupFiles := batch.FilePathsForGroup(groupID)
+	if len(groupFiles) == 0 {
+		m.Logger.Info("No files assigned to group, cannot generate message", "group_id", groupID)
+		return m, nil
+	}
+
+	// Set generation state
+	m.messageGenerationInProgress = true
+	m.messageGeneratingGroupID = groupID
+
+	// Show loading modal (replaces inline editor loading state)
+	m.generatingModal = m.generatingModal.Open()
+
+	m.Logger.Info("Starting message generation", "group_id", groupID, "file_count", len(groupFiles))
+
+	// Dispatch async generation command
+	return m, m.requestGenerateMessage(groupID, groupFiles)
+}
+
+// requestGenerateMessage creates a tea.Cmd that generates a commit message via AI.
+func (m BatchAssignmentModel) requestGenerateMessage(groupID int, files []dt.RelFilepath) tea.Cmd {
+	return func() tea.Msg {
+		var ctx context.Context
+		var cancel context.CancelFunc
+		var args askai.ClaudeCLIProviderArgs
+		var provider *askai.ClaudeCLIProvider
+		var agent *askai.Agent
+		var timeout time.Duration
+		var diff string
+		var result gompkg.CommitMessageResponse
+		var candidate *gompkg.MessageCandidate
+		var err error
+
+		// Create provider with defaults
+		args = askai.DefaultClaudeCLIProviderArgs()
+		provider = askai.NewClaudeCLIProvider(args)
+
+		// Use provider's configured timeout with safety margin
+		timeout = time.Duration(provider.TimeoutSeconds) * time.Second * 2
+		ctx, cancel = context.WithTimeout(m.context, timeout)
+		defer cancel()
+
+		// Get diff for the files in this group
+		diff, err = m.repo.GetFilesDiffs(ctx, files)
+		if err != nil {
+			return generateMessageErrorMsg{groupID: groupID, err: err}
+		}
+
+		if diff == "" {
+			return generateMessageErrorMsg{
+				groupID: groupID,
+				err:     gompkg.NewErr(gompkg.ErrCommitMsg, "message", "no diff for files"),
+			}
+		}
+
+		// Create agent
+		agent = askai.NewAgent(askai.AgentArgs{
+			Provider:       provider,
+			TimeoutSeconds: int(timeout.Seconds()),
+		})
+
+		// Generate message using existing GenerateCommitMessage
+		result, err = gompkg.GenerateCommitMessage(ctx, agent, gompkg.CommitMessageRequest{
+			ModuleDir:           dt.DirPath(m.repo.Root),
+			Branch:              string(m.repo.Branch),
+			StagedDiff:          diff,
+			ConventionalCommits: true,
+			MaxSubjectChars:     50,
+		})
+		if err != nil {
+			return generateMessageErrorMsg{groupID: groupID, err: err}
+		}
+
+		// Create AI message candidate
+		candidate = gompkg.NewAIMessageCandidate(result.Subject, result.Body, "claude")
+
+		return generateMessageCompleteMsg{groupID: groupID, candidate: candidate}
+	}
+}
+
+// handleMessageGenerationComplete adds the generated message as a candidate and updates the editor.
+func (m BatchAssignmentModel) handleMessageGenerationComplete(groupID int, candidate *gompkg.MessageCandidate) BatchAssignmentModel {
+	var batch *gompkg.CommitBatch
+	var group *gompkg.CommitGroup
+
+	// Find the group
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		return m
+	}
+
+	for _, g := range batch.Groups {
+		if g.ID == groupID {
+			group = g
+			break
+		}
+	}
+
+	if group == nil {
+		return m
+	}
+
+	// Ensure candidates set exists
+	group.EnsureCandidates()
+
+	// Add the AI-generated candidate and make it active
+	group.Candidates.Add(candidate)
+	group.Candidates.SetActive(candidate.ID)
+
+	m.Logger.Info("Added AI message candidate",
+		"group_id", groupID,
+		"candidate_id", candidate.ID,
+		"subject", candidate.Subject,
+	)
+
+	// Update the editor with new candidates
+	m.messageEditor = m.messageEditor.SetCandidates(group.Candidates)
+
+	return m
+}
+
+// showCommitConfirmation opens the commit confirmation dialog for a group
+func (m BatchAssignmentModel) showCommitConfirmation(groupID int) (BatchAssignmentModel, tea.Cmd) {
+	var batch *gompkg.CommitBatch
+	var group *gompkg.CommitGroup
+	var message string
+	var activeCandidate *gompkg.MessageCandidate
+
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		return m, nil
+	}
+
+	// Find the group
+	for _, g := range batch.Groups {
+		if g.ID == groupID {
+			group = g
+			break
+		}
+	}
+
+	if group == nil {
+		return m, nil
+	}
+
+	// Get active message candidate
+	if group.Candidates != nil {
+		activeCandidate = group.Candidates.Active()
+	}
+	if activeCandidate == nil {
+		return m, nil
+	}
+
+	// Build confirmation message: title + truncated body + file count
+	commitFileCount := len(batch.FilePathsForGroup(groupID))
+	message = m.buildCommitConfirmMessage(activeCandidate, commitFileCount)
+
+	// Update and open the confirmation modal
+	m.commitConfirmModal = teamodal.NewChoiceModel(&teamodal.ChoiceModelArgs{
+		ScreenWidth:  m.terminalWidth,
+		ScreenHeight: m.terminalHeight,
+		Title:        "Commit Changes",
+		Message:      message,
+		Options: []teamodal.ChoiceOption{
+			{Label: "Commit", Hotkey: 'c', ID: "commit"},
+			{Label: "Cancel", Hotkey: 0, ID: "cancel"},
+		},
+		DefaultIndex: 0, // Commit is default
+	})
+	m.commitConfirmModal, _ = m.commitConfirmModal.Open()
+
+	m.commitFlowState = commitFlowConfirm
+	m.commitGroupID = groupID
+
+	m.Logger.Info("Showing commit confirmation",
+		"group_id", groupID,
+		"file_count", commitFileCount,
+		"subject", activeCandidate.Subject,
+	)
+
+	return m, nil
+}
+
+// buildCommitConfirmMessage builds the confirmation dialog message
+func (m BatchAssignmentModel) buildCommitConfirmMessage(candidate *gompkg.MessageCandidate, fileCount int) string {
+	var lines []string
+
+	// Subject
+	lines = append(lines, candidate.Subject)
+	lines = append(lines, "")
+
+	// Body preview (first 3 lines + "N more lines" if longer)
+	if candidate.Body != "" {
+		bodyLines := strings.Split(candidate.Body, "\n")
+		previewLines := 3
+		if len(bodyLines) <= previewLines {
+			lines = append(lines, bodyLines...)
+		} else {
+			lines = append(lines, bodyLines[:previewLines]...)
+			remaining := len(bodyLines) - previewLines
+			lines = append(lines, fmt.Sprintf("... and %d more lines", remaining))
+		}
+		lines = append(lines, "")
+	}
+
+	// File count
+	fileWord := "file"
+	if fileCount != 1 {
+		fileWord = "files"
+	}
+	lines = append(lines, fmt.Sprintf("%d %s to commit", fileCount, fileWord))
+
+	return strings.Join(lines, "\n")
+}
+
+// startCommitExecution closes confirmation and starts the commit
+func (m BatchAssignmentModel) startCommitExecution(groupID int) (BatchAssignmentModel, tea.Cmd) {
+	// Close confirmation modal
+	m.commitConfirmModal, _ = m.commitConfirmModal.Close()
+
+	// Open result modal in committing state
+	m.commitResultModal = m.commitResultModal.Open()
+	m.commitFlowState = commitFlowCommit
+
+	m.Logger.Info("Starting commit execution", "group_id", groupID)
+
+	// Return command to execute commit
+	return m, m.executeCommit(groupID)
+}
+
+// fileStageInfo holds the pre-computed staging plan for a single file.
+type fileStageInfo struct {
+	path      string
+	wholeFile bool                  // true = use git add; false = partial staging
+	blockInfo *gompkg.FileBlockInfo // non-nil only for partial staging
+}
+
+// executeCommit creates a tea.Cmd that executes the git commit
+func (m BatchAssignmentModel) executeCommit(groupID int) tea.Cmd {
+	var batch *gompkg.CommitBatch
+	var group *gompkg.CommitGroup
+	var repoRoot dt.DirPath
+	var stageInfos []fileStageInfo
+	var fullMessage string
+	var subject string
+	var action gompkg.StagingAction
+
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		return nil
+	}
+
+	// Find the group
+	for _, g := range batch.Groups {
+		if g.ID == groupID {
+			group = g
+			break
+		}
+	}
+
+	if group == nil {
+		return nil
+	}
+
+	// Get repo root
+	repoRoot = m.repo.Root
+
+	// Pre-compute staging plan for each file with lines assigned to this group
+	for _, assignment := range batch.FileAssignments {
+		if !batch.FileHasGroupAssignment(assignment, groupID) {
+			continue
+		}
+		blockInfo := m.fileBlocks[assignment.FilePath]
+		if blockInfo == nil {
+			// No block info means whole-file staging
+			stageInfos = append(stageInfos, fileStageInfo{
+				path:      string(assignment.FilePath),
+				wholeFile: true,
+			})
+			continue
+		}
+
+		action = blockInfo.StagingActionForBatch(batch, groupID)
+		switch action {
+		case gompkg.StageSkip:
+			continue
+		case gompkg.StageWhole:
+			stageInfos = append(stageInfos, fileStageInfo{
+				path:      string(assignment.FilePath),
+				wholeFile: true,
+			})
+		case gompkg.StagePartial:
+			stageInfos = append(stageInfos, fileStageInfo{
+				path:      string(assignment.FilePath),
+				wholeFile: false,
+				blockInfo: blockInfo,
+			})
+		}
+	}
+
+	// Get commit message
+	if group.Candidates != nil {
+		if active := group.Candidates.Active(); active != nil {
+			fullMessage = active.FullMessage()
+			subject = active.Subject
+		}
+	}
+
+	if fullMessage == "" {
+		return func() tea.Msg {
+			return commitErrorMsg{
+				groupID: groupID,
+				err:     NewErr(ErrCommit, "no commit message"),
+				output:  "No commit message available",
+			}
+		}
+	}
+
+	// Capture values for closure
+	capturedGroupID := groupID
+	capturedRepoRoot := repoRoot
+	capturedStageInfos := stageInfos
+	capturedFullMessage := fullMessage
+	capturedSubject := subject
+	capturedRepo := m.repo
+	capturedCtx := m.context
+	capturedBatch := batch
+
+	return func() tea.Msg {
+		var out string
+		var err error
+		var commitHash string
+		var wholeFilePaths []string
+		var fileCount int
+
+		// Step 1: UnstageAll to prevent contamination
+		_, err = gitutils.UnstageAll(capturedRepoRoot)
+		if err != nil {
+			return commitErrorMsg{
+				groupID: capturedGroupID,
+				err:     NewErr(ErrCommit, "unstage failed", err),
+				output:  fmt.Sprintf("Failed to unstage: %v", err),
+			}
+		}
+
+		// Step 2: Stage files according to their staging plan
+		for _, info := range capturedStageInfos {
+			if info.wholeFile {
+				wholeFilePaths = append(wholeFilePaths, info.path)
+				continue
+			}
+
+			// Partial staging: build content and stage via git plumbing
+			var fileChanges *gitutils.FileChanges
+			fileChanges, err = capturedRepo.GetFileChanges(capturedCtx, dt.RelFilepath(info.path))
+			if err != nil {
+				return commitErrorMsg{
+					groupID: capturedGroupID,
+					err:     NewErr(ErrCommit, "get file changes failed", "path", info.path, err),
+					output:  fmt.Sprintf("Failed to get file changes for %s: %v", info.path, err),
+				}
+			}
+
+			stagedLines := gompkg.BuildStagedContent(
+				fileChanges.CommitLines,
+				fileChanges.ActualLines,
+				fileChanges.ChangeBlocks,
+				info.blockInfo.Blocks,
+				capturedBatch,
+				dt.RelFilepath(info.path),
+				capturedGroupID,
+			)
+
+			content := strings.Join(stagedLines, "\n")
+			// Preserve trailing newline if actual file has one
+			if len(fileChanges.ActualLines) > 0 {
+				content += "\n"
+			}
+
+			err = gitutils.StageFileContent(capturedRepoRoot, info.path, []byte(content))
+			if err != nil {
+				return commitErrorMsg{
+					groupID: capturedGroupID,
+					err:     NewErr(ErrCommit, "partial stage failed", "path", info.path, err),
+					output:  fmt.Sprintf("Failed to stage partial content for %s: %v", info.path, err),
+				}
+			}
+		}
+
+		// Stage whole files via git add
+		if len(wholeFilePaths) > 0 {
+			err = gitutils.StageFiles(capturedRepoRoot, wholeFilePaths...)
+			if err != nil {
+				return commitErrorMsg{
+					groupID: capturedGroupID,
+					err:     NewErr(ErrCommit, "stage failed", err),
+					output:  fmt.Sprintf("Failed to stage files: %v", err),
+				}
+			}
+		}
+
+		fileCount = len(capturedStageInfos)
+
+		// Step 3: Execute commit
+		out, err = gitutils.Commit(capturedRepoRoot, capturedFullMessage)
+		if err != nil {
+			return commitErrorMsg{
+				groupID: capturedGroupID,
+				err:     NewErr(ErrCommit, err),
+				output:  fmt.Sprintf("Commit failed: %v\n%s", err, out),
+			}
+		}
+
+		// Extract commit hash from output
+		commitHash = extractCommitHash(out)
+
+		return commitCompleteMsg{
+			groupID:    capturedGroupID,
+			commitHash: commitHash,
+			fileCount:  fileCount,
+			subject:    capturedSubject,
+			output:     out,
+		}
+	}
+}
+
+// extractCommitHash extracts the short commit hash from git commit output
+// Git outputs: "[branch shortHash] commit title"
+func extractCommitHash(output string) string {
+	// Look for pattern: [branch hash] in the first line
+	lines := strings.Split(output, "\n")
+	if len(lines) == 0 {
+		return ""
+	}
+
+	firstLine := lines[0]
+	// Find content between [ and ]
+	start := strings.Index(firstLine, "[")
+	end := strings.Index(firstLine, "]")
+	if start == -1 || end == -1 || end <= start {
+		return ""
+	}
+
+	// Extract "branch hash" and split to get hash
+	bracketContent := firstLine[start+1 : end]
+	parts := strings.Fields(bracketContent)
+	if len(parts) >= 2 {
+		return parts[len(parts)-1] // Last part is the hash
+	}
+
+	return ""
+}
+
+// removeCommittedGroup removes a committed group from the active batch and
+// cleans up all related state: editor cache, block assignments, and file references.
+func (m BatchAssignmentModel) removeCommittedGroup(groupID int) BatchAssignmentModel {
+	var batch *gompkg.CommitBatch
+	var removedFilePaths map[dt.RelFilepath]bool
+	var validGroupIDs map[int]bool
+	var commitFiles []dt.RelFilepath
+
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		return m
+	}
+
+	// Step 1: Clean editor state for the committed group
+	m.messageEditor = m.messageEditor.RemoveGroupState(groupID)
+
+	// Step 2: Mutate CommitPlan — remove group, committed files, prune stale refs
+	removedFilePaths = batch.RemoveGroup(groupID)
+
+	// Step 3: Build valid group ID set from remaining groups
+	validGroupIDs = make(map[int]bool, len(batch.Groups))
+	for _, g := range batch.Groups {
+		validGroupIDs[g.ID] = true
+	}
+
+	// Step 4: Delete committed files from fileBlocks — they have no diff after commit
+	for fp := range removedFilePaths {
+		delete(m.fileBlocks, fp)
+	}
+
+	// Step 5: Clean editor states for any groups removed during RemoveGroup
+	m.messageEditor = m.messageEditor.RemoveStaleGroupStates(validGroupIDs)
+
+	m.Logger.Info("Removed committed group",
+		"group_id", groupID,
+		"remaining_groups", len(batch.Groups),
+		"committed_files", len(removedFilePaths),
+	)
+
+	// Step 7: Rebuild tree, reset selection, load initial content
+	commitFiles = m.getCommitFiles()
+	m.treePane = NewBatchAssignmentTreeModel(m.review, commitFiles, m.calculateTreeHeight(), m.Logger, m.fileBlocks, m.palette.App)
+	m = m.recalculateLayout()
+
+	m.showMessageEditor = false
+	m.selectedGroupID = 0
+
+	if node := m.treePane.FocusedNode(); node != nil {
+		m = m.loadInitialContent()
+	}
+
+	return m
+}
+
+// copyAllMessagesToClipboard copies all message candidates for the current group to clipboard.
+// Format: title\nbody\n\n----\n\ntitle2\nbody2\n\n----\n\n...
+func (m BatchAssignmentModel) copyAllMessagesToClipboard() {
+	var batch *gompkg.CommitBatch
+	var group *gompkg.CommitGroup
+	var messages []string
+
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		return
+	}
+
+	// Find the selected group
+	for _, g := range batch.Groups {
+		if g.ID == m.selectedGroupID {
+			group = g
+			break
+		}
+	}
+
+	if group == nil || group.Candidates == nil {
+		return
+	}
+
+	// Collect all message candidates
+	for _, candidate := range group.Candidates.Candidates {
+		if candidate == nil {
+			continue
+		}
+		var msgParts []string
+		msgParts = append(msgParts, candidate.Subject)
+		if candidate.Body != "" {
+			msgParts = append(msgParts, candidate.Body)
+		}
+		messages = append(messages, strings.Join(msgParts, "\n"))
+	}
+
+	if len(messages) == 0 {
+		return
+	}
+
+	// Join with separator
+	content := strings.Join(messages, "\n\n----\n\n")
+
+	// Write to clipboard
+	writeToClipboard(content)
+
+	m.Logger.Info("Copied messages to clipboard",
+		"group_id", m.selectedGroupID,
+		"message_count", len(messages),
+	)
+}
+
+// pasteMessageFromClipboard reads from clipboard, parses subject/body,
+// creates a user message candidate, and enters edit mode.
+func (m BatchAssignmentModel) pasteMessageFromClipboard() (BatchAssignmentModel, tea.Cmd) {
+	var batch *gompkg.CommitBatch
+	var group *gompkg.CommitGroup
+	var content string
+	var subject string
+	var body string
+	var cmd tea.Cmd
+
+	// Read clipboard
+	err := clipboard.Init()
+	if err != nil {
+		return m, nil
+	}
+	raw := clipboard.Read(clipboard.FmtText)
+	if len(raw) == 0 {
+		return m, nil
+	}
+	content = string(raw)
+
+	// If multiple messages (separated by \n\n----\n\n), take first one
+	separator := "\n\n----\n\n"
+	sepIdx := strings.Index(content, separator)
+	if sepIdx >= 0 {
+		content = content[:sepIdx]
+	}
+
+	// Split into subject (first line) and body (after first \n\n)
+	parts := strings.SplitN(content, "\n\n", 2)
+	subject = strings.TrimSpace(parts[0])
+	if len(parts) > 1 {
+		body = strings.TrimSpace(parts[1])
+	}
+
+	if subject == "" {
+		return m, nil
+	}
+
+	// Find the selected group
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		return m, nil
+	}
+	for _, g := range batch.Groups {
+		if g.ID == m.selectedGroupID {
+			group = g
+			break
+		}
+	}
+	if group == nil {
+		return m, nil
+	}
+
+	// Create user candidate with full subject+body
+	group.EnsureCandidates()
+	mc := gompkg.NewMessageCandidate(subject, body, gompkg.UserMessageSource)
+	group.Candidates.Add(mc)
+	group.Candidates.SetActive(mc.ID)
+
+	// Update editor with new candidates
+	m.messageEditor = m.messageEditor.SetCandidates(group.Candidates)
+
+	// Enter edit mode (which auto-parses type from subject)
+	m.messageEditor, cmd = m.messageEditor.Update(tea.KeyPressMsg{Code: 'e', Text: "e"})
+
+	m.Logger.Info("Pasted message from clipboard",
+		"group_id", m.selectedGroupID,
+		"subject", subject,
+	)
+
+	return m, tea.Batch(cmd, m.requestSaveCmd())
+}
+
+// writeToClipboard writes text to the system clipboard
+func writeToClipboard(text string) {
+	err := clipboard.Init()
+	if err != nil {
+		return
+	}
+	clipboard.Write(clipboard.FmtText, []byte(text))
 }

@@ -2,27 +2,20 @@ package gompkg
 
 import (
 	"github.com/mikeschinkel/go-dt"
-	"github.com/mikeschinkel/gomion/gommod/bubbledep"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 )
 
-var _ bubbledep.Node = (*RepoNode)(nil)
-
-// RepoNode represents a repository in the dependency tree
-// Used when repo has no root go.mod file
-type RepoNode struct {
-	*bubbledep.BaseNode
+// RepoNodeData holds data for a repository root node.
+// Used when the repo has no root go.mod file.
+type RepoNodeData struct {
 	URL dt.URL // Git remote URL
 }
 
-// NewRepoNode creates a new RepoNode
-func NewRepoNode(displayName string, url dt.URL, dependencies []bubbledep.Node) *RepoNode {
-	return &RepoNode{
-		BaseNode: bubbledep.NewBaseNode(
-			displayName,
-			&bubbledep.BaseNodeArgs{
-				Dependencies: dependencies,
-			},
-		),
+func (*RepoNodeData) gomionNodeData() {}
+
+// NewRepoNode creates a new dependency tree node for a repository root.
+func NewRepoNode(displayName string, url dt.URL) *teatree.Node[GomionNodeData] {
+	return teatree.NewNode[GomionNodeData](string(url), displayName, &RepoNodeData{
 		URL: url,
-	}
+	})
 }

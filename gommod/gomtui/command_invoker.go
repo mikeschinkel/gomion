@@ -3,12 +3,14 @@ package gomtui
 import (
 	"context"
 	"fmt"
+	"image/color"
 	"log/slog"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
+	"github.com/mikeschinkel/go-cfgstore"
 	"github.com/mikeschinkel/go-dt"
-	"github.com/mikeschinkel/gomion/gommod/bubbletree"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 	"github.com/mikeschinkel/gomion/gommod/gomcfg"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
@@ -250,10 +252,10 @@ func (ci *CommandInvoker) refreshTableCmd() tea.Cmd {
 
 type reloadTableMsg struct {
 	relDirPath dt.RelDirPath
-	childFiles []*bubbletree.File // Files with metadata loaded
+	childFiles []*teatree.File // Files with metadata loaded
 }
 
-func (ci *CommandInvoker) requestReloadTableCmd(dirPath dt.RelDirPath, childFiles []*bubbletree.File) tea.Cmd {
+func (ci *CommandInvoker) requestReloadTableCmd(dirPath dt.RelDirPath, childFiles []*teatree.File) tea.Cmd {
 	return func() tea.Msg {
 		return reloadTableMsg{
 			relDirPath: dirPath,
@@ -326,9 +328,9 @@ type fileContentLoadedMsg struct {
 	yOffset int
 }
 
-func (ci *CommandInvoker) loadFileContentCmd(repoRoot dt.DirPath, path dt.RelFilepath) tea.Cmd {
+func (ci *CommandInvoker) loadFileContentCmd(repoRoot dt.DirPath, path dt.RelFilepath, warningColor color.Color) tea.Cmd {
 	return func() tea.Msg {
-		content, yOffset, err := loadFileContent(repoRoot, path)
+		content, yOffset, err := loadFileContent(repoRoot, path, warningColor)
 		if err != nil {
 			ci.Logger.Error("Loading file content failed", "path", path, "error", err)
 			return onErrorMsg{
@@ -350,10 +352,10 @@ func (ci *CommandInvoker) loadFileContentCmd(repoRoot dt.DirPath, path dt.RelFil
 
 type loadDirectoryViewMsg struct {
 	relDirPath dt.RelDirPath
-	childFiles []*bubbletree.File
+	childFiles []*teatree.File
 }
 
-func (ci *CommandInvoker) requestDirectoryViewCmd(dirPath dt.RelDirPath, childFiles []*bubbletree.File) tea.Cmd {
+func (ci *CommandInvoker) requestDirectoryViewCmd(dirPath dt.RelDirPath, childFiles []*teatree.File) tea.Cmd {
 	return func() tea.Msg {
 		return loadDirectoryViewMsg{
 			relDirPath: dirPath,
@@ -367,11 +369,11 @@ func (ci *CommandInvoker) requestDirectoryViewCmd(dirPath dt.RelDirPath, childFi
 // ============================================================================
 
 type loadFileMetaMsg struct {
-	file           *bubbletree.File
-	remainingFiles []*bubbletree.File // Queue of files still to load
+	file           *teatree.File
+	remainingFiles []*teatree.File // Queue of files still to load
 }
 
-func (ci *CommandInvoker) requestFileMetaLoadCmd(file *bubbletree.File, remaining []*bubbletree.File) tea.Cmd {
+func (ci *CommandInvoker) requestFileMetaLoadCmd(file *teatree.File, remaining []*teatree.File) tea.Cmd {
 	return func() tea.Msg {
 		return loadFileMetaMsg{
 			file:           file,
@@ -432,8 +434,15 @@ func (ci *CommandInvoker) startVerifyCmd(ctx context.Context, moduleInfo *goutil
 		var testFlags []string
 		var lintVersion string
 		var modPathStr string
+		var canaryDir dt.DirPath
 
 		outputCh := make(chan tea.Msg, 256)
+
+		// Resolve canary dir for pre-flight build cache check
+		configDir, cdErr := cfgstore.CLIConfigDir(gomion.ConfigSlug)
+		if cdErr == nil {
+			canaryDir = dt.DirPathJoin(configDir, "canary")
+		}
 
 		modPathStr = string(moduleInfo.RelPath)
 
@@ -479,6 +488,7 @@ func (ci *CommandInvoker) startVerifyCmd(ctx context.Context, moduleInfo *goutil
 				LintTimeout: lintTimeout,
 				TestFlags:   testFlags,
 				LintVersion: lintVersion,
+				CanaryDir:   canaryDir,
 				Ctx:         ctx,
 				OnOutputLine: func(toolName string, line string) {
 					outputCh <- verifyOutputLineMsg{

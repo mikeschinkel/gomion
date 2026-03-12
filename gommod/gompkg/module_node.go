@@ -2,51 +2,39 @@ package gompkg
 
 import (
 	"github.com/mikeschinkel/go-dt"
-	"github.com/mikeschinkel/gomion/gommod/bubbledep"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 	"github.com/mikeschinkel/gomion/gommod/goutils"
 )
 
-var _ bubbledep.Node = (*ModuleNode)(nil)
-
-// ModuleNode represents a Go module in the dependency tree
-type ModuleNode struct {
-	*bubbledep.BaseNode
-	ModulePath goutils.ModulePath // Go module path from go.mod
-	ModuleDir  dt.DirPath         // Directory containing the module (parent of go.mod)
-	RepoRoot   dt.DirPath         // Git repository root (may be same as ModuleDir or parent)
+// GomionNodeData is a marker interface for dependency tree node data.
+type GomionNodeData interface {
+	gomionNodeData()
 }
 
-type ModuleNodeArgs struct {
-	DisplayName  string           // Optional: defaults to module path
-	Dependencies []bubbledep.Node // Optional: defaults to nil
+// ModuleNodeData holds data for a Go module node in the dependency tree.
+type ModuleNodeData struct {
+	ModulePath    goutils.ModulePath // Go module path from go.mod
+	ModuleDir     dt.DirPath         // Directory containing the module (parent of go.mod)
+	RepoRoot      dt.DirPath         // Git repository root (may be same as ModuleDir or parent)
+	CompanionDirs []CompanionDir     // Non-importable sub-modules in this commit group
 }
 
-// NewModuleNode creates a new ModuleNode for the dependency tree
-func NewModuleNode(modulePath goutils.ModulePath, moduleDir dt.DirPath, repoRoot dt.DirPath, args *ModuleNodeArgs) *ModuleNode {
-	var displayName string
-	var dependencies []bubbledep.Node
+// CompanionDir represents a non-importable sub-module that belongs to this commit group.
+type CompanionDir struct {
+	RelPath    dt.RelDirPath      // Relative to ModuleDir (e.g., "test")
+	ModulePath goutils.ModulePath // Module path from companion's go.mod
+}
 
-	// Use provided display name or default to module path
-	if args != nil && args.DisplayName != "" {
-		displayName = args.DisplayName
-	} else {
+func (*ModuleNodeData) gomionNodeData() {}
+
+// NewModuleNode creates a new dependency tree node for a Go module.
+func NewModuleNode(modulePath goutils.ModulePath, moduleDir dt.DirPath, repoRoot dt.DirPath, displayName string) *teatree.Node[GomionNodeData] {
+	if displayName == "" {
 		displayName = string(modulePath)
 	}
-
-	// Use provided dependencies or default to nil
-	if args != nil {
-		dependencies = args.Dependencies
-	}
-
-	return &ModuleNode{
-		BaseNode: bubbledep.NewBaseNode(
-			displayName,
-			&bubbledep.BaseNodeArgs{
-				Dependencies: dependencies,
-			},
-		),
+	return teatree.NewNode[GomionNodeData](string(modulePath), displayName, &ModuleNodeData{
 		ModulePath: modulePath,
 		ModuleDir:  moduleDir,
 		RepoRoot:   repoRoot,
-	}
+	})
 }

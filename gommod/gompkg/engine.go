@@ -142,7 +142,7 @@ func (e *ReleaseEngine) Run(ctx context.Context) (result *EngineResult, err erro
 	}
 
 	// Step 1.5: OpenRepo Git repo for starting repo
-	repo, err = gitutils.OpenRepo(repoDir)
+	repo, err = gitutils.OpenRepo(ctx, repoDir)
 	if err != nil {
 		// Not a git repo - skip
 		err = nil
@@ -165,7 +165,7 @@ func (e *ReleaseEngine) Run(ctx context.Context) (result *EngineResult, err erro
 
 	// Step 3: Find all go.mod files
 	e.stream("Finding go.mod files...")
-	goModFiles, err = FindGoModFiles[dt.Filepath](FindGoModFilesArgs{
+	goModFiles, err = FindGoModFiles[dt.Filepath](ctx, FindGoModFilesArgs{
 		DirPaths:          repoDirsToScan,
 		Config:            e.args.Config,
 		ContinueOnErr:     false,
@@ -291,7 +291,7 @@ func (e *ReleaseEngine) gatherGitStatus(ctx context.Context, result *EngineResul
 	var missingTags []string
 
 	// OpenRepo the git repository
-	repo, err = gitutils.OpenRepo(result.LeafRepoDir)
+	repo, err = gitutils.OpenRepo(ctx, result.LeafRepoDir)
 	if err != nil {
 		// Not a git repo - skip gathering status
 		err = nil
@@ -303,7 +303,7 @@ func (e *ReleaseEngine) gatherGitStatus(ctx context.Context, result *EngineResul
 	result.Remote = repo.Remote
 
 	// Get ahead/behind counts
-	upstreamState, err = repo.UpstreamState()
+	upstreamState, err = repo.UpstreamState(ctx)
 	if err != nil {
 		// No upstream - not fatal, skip it
 		err = nil
@@ -348,7 +348,10 @@ func (e *ReleaseEngine) gatherGitStatus(ctx context.Context, result *EngineResul
 		excludePaths = e.getSubmodulePathsToExclude(result.LeafRepoDir, result.LeafModuleDir)
 
 		// Get file status counts for the specific module directory, excluding submodules
-		counts, err = repo.StatusCountsInPathExcluding(modRelPath, excludePaths)
+		counts, err = repo.StatusCounts(ctx, &gitutils.StatusArgs{
+			Path:         modRelPath,
+			ExcludePaths: excludePaths,
+		})
 	}
 	if err != nil {
 		// Can't get status - not fatal, skip it
@@ -537,12 +540,12 @@ end:
 }
 
 // checkTaggedButNotPushed checks if there's a local tag that hasn't been pushed
-func (e *ReleaseEngine) checkTaggedButNotPushed(_ context.Context, result *EngineResult) (err error) {
+func (e *ReleaseEngine) checkTaggedButNotPushed(ctx context.Context, result *EngineResult) (err error) {
 	var repo *gitutils.Repo
 	var upstreamState gitutils.UpstreamState
 
 	// OpenRepo the git repository
-	repo, err = gitutils.OpenRepo(result.LeafRepoDir)
+	repo, err = gitutils.OpenRepo(ctx, result.LeafRepoDir)
 	if err != nil {
 		// Not a git repo or can't access - just skip the check
 		result.LocalTagNotPushed = false
@@ -551,7 +554,7 @@ func (e *ReleaseEngine) checkTaggedButNotPushed(_ context.Context, result *Engin
 	}
 
 	// Check upstream state
-	upstreamState, err = repo.UpstreamState()
+	upstreamState, err = repo.UpstreamState(ctx)
 	if err != nil {
 		// No upstream configured - skip check
 		result.LocalTagNotPushed = false
@@ -606,7 +609,7 @@ func (e *ReleaseEngine) computeVerdict(ctx context.Context, result *EngineResult
 	}
 
 	// OpenRepo git repository
-	repo, err = gitutils.OpenRepo(result.LeafRepoDir)
+	repo, err = gitutils.OpenRepo(ctx, result.LeafRepoDir)
 	if err != nil {
 		result.Verdict = VerdictWithheld
 		result.VerdictReason = "not a git repository"
@@ -615,7 +618,7 @@ func (e *ReleaseEngine) computeVerdict(ctx context.Context, result *EngineResult
 	}
 
 	// Get HEAD SHA
-	headSHA, err = repo.RevParse("HEAD")
+	headSHA, err = repo.RevParse(ctx, "HEAD")
 	if err != nil {
 		result.Verdict = VerdictWithheld
 		result.VerdictReason = "cannot determine HEAD: " + err.Error()

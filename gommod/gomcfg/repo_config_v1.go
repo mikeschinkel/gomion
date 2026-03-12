@@ -22,11 +22,18 @@ const (
 	RepoConfigFile dt.Filename = "config.json"
 )
 
+// CompanionGroupV1 defines a group of companion modules that commit and tag as a unit
+type CompanionGroupV1 struct {
+	Paths   []string `json:"paths"`   // Which companions are grouped (e.g., ["/", "cmd/acme/"])
+	TagWith string   `json:"tagWith"` // Which path's tag prefix to use ("" or "/" for root-level tags)
+}
+
 // RepoConfigV1 represents per-repository configuration stored in .gomion/config.json
 // This config is committed to the repo and shared across the team.
 type RepoConfigV1 struct {
-	Version      int                   `json:"version"`
-	Verification *VerificationConfigV1 `json:"verification,omitempty"`
+	Version         int                   `json:"version"`
+	Verification    *VerificationConfigV1 `json:"verification,omitempty"`
+	CompanionGroups []CompanionGroupV1    `json:"companionGroups,omitempty"`
 }
 
 // VerificationConfigV1 contains verification-specific settings

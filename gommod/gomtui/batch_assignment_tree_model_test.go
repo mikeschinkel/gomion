@@ -19,37 +19,30 @@ func TestCommitFirstTreeBuilding(t *testing.T) {
 			{
 				ID:   1,
 				Name: "Add feature X",
-				Assignments: []*gompkg.FileAssignment{
-					{
-						FilePath: "gomtui/app_model.go",
-						Blocks: []*gompkg.BlockAssignment{
-							{Index: 1, Type: "added", GroupID: 1},
-						},
-					},
-					{
-						FilePath: "gomtui/commit_review_model.go",
-						Blocks: []*gompkg.BlockAssignment{
-							{Index: 1, Type: "added", GroupID: 1},
-						},
-					},
-				},
 			},
 			{
 				ID:   2,
 				Name: "Fix bug Y",
-				Assignments: []*gompkg.FileAssignment{
-					{
-						FilePath: "gomtui/commit_review_model.go",
-						Blocks: []*gompkg.BlockAssignment{
-							{Index: 1, Type: "added", GroupID: 2},
-						},
-					},
-					{
-						FilePath: "gompkg/types.go",
-						Blocks: []*gompkg.BlockAssignment{
-							{Index: 1, Type: "added", GroupID: 2},
-						},
-					},
+			},
+		},
+		FileAssignments: []*gompkg.FileAssignment{
+			{
+				FilePath: "gomtui/app_model.go",
+				Blocks: []*gompkg.BlockAssignment{
+					{Index: 1, Type: "added", GroupID: 1},
+				},
+			},
+			{
+				FilePath: "gomtui/commit_review_model.go",
+				Blocks: []*gompkg.BlockAssignment{
+					{Index: 1, Type: "added", GroupID: 1},
+					{Index: 2, Type: "added", GroupID: 2},
+				},
+			},
+			{
+				FilePath: "gompkg/types.go",
+				Blocks: []*gompkg.BlockAssignment{
+					{Index: 1, Type: "added", GroupID: 2},
 				},
 			},
 		},
@@ -61,7 +54,7 @@ func TestCommitFirstTreeBuilding(t *testing.T) {
 		ModulePath:    "gommod",
 		Batches:       []*gompkg.CommitBatch{alt},
 		ActiveBatchID: 1,
-		ViewMode:      gompkg.CommitFirstView,
+
 	}
 
 	files := []dt.RelFilepath{
@@ -71,7 +64,7 @@ func TestCommitFirstTreeBuilding(t *testing.T) {
 	}
 
 	logger := slog.Default()
-	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil)
+	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil, DefaultGomionColors())
 
 	tree := model.Tree()
 	if tree == nil {
@@ -116,25 +109,18 @@ func TestSplitHunksAppearSeparately(t *testing.T) {
 			{
 				ID:   1,
 				Name: "Group 1",
-				Assignments: []*gompkg.FileAssignment{
-					{
-						FilePath: "shared.go",
-						Blocks: []*gompkg.BlockAssignment{
-							{Index: 1, Type: "added", GroupID: 1},
-						},
-					},
-				},
 			},
 			{
 				ID:   2,
 				Name: "Group 2",
-				Assignments: []*gompkg.FileAssignment{
-					{
-						FilePath: "shared.go",
-						Blocks: []*gompkg.BlockAssignment{
-							{Index: 1, Type: "added", GroupID: 2},
-						},
-					},
+			},
+		},
+		FileAssignments: []*gompkg.FileAssignment{
+			{
+				FilePath: "shared.go",
+				Blocks: []*gompkg.BlockAssignment{
+					{Index: 1, Type: "added", GroupID: 1},
+					{Index: 2, Type: "added", GroupID: 2},
 				},
 			},
 		},
@@ -146,12 +132,12 @@ func TestSplitHunksAppearSeparately(t *testing.T) {
 		ModulePath:    "gommod",
 		Batches:       []*gompkg.CommitBatch{alt},
 		ActiveBatchID: 1,
-		ViewMode:      gompkg.CommitFirstView,
+
 	}
 
 	files := []dt.RelFilepath{"shared.go"}
 	logger := slog.Default()
-	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil)
+	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil, DefaultGomionColors())
 
 	tree := model.Tree()
 	nodes := tree.Nodes()
@@ -194,13 +180,13 @@ func TestSetFileBlocksRebuildsTree(t *testing.T) {
 			{
 				ID:   1,
 				Name: "Group 1",
-				Assignments: []*gompkg.FileAssignment{
-					{
-						FilePath: "file.go",
-						Blocks: []*gompkg.BlockAssignment{
-							{Index: 1, Type: "added", GroupID: 1},
-						},
-					},
+			},
+		},
+		FileAssignments: []*gompkg.FileAssignment{
+			{
+				FilePath: "file.go",
+				Blocks: []*gompkg.BlockAssignment{
+					{Index: 1, Type: "added", GroupID: 1},
 				},
 			},
 		},
@@ -212,12 +198,12 @@ func TestSetFileBlocksRebuildsTree(t *testing.T) {
 		ModulePath:    "gommod",
 		Batches:       []*gompkg.CommitBatch{alt},
 		ActiveBatchID: 1,
-		ViewMode:      gompkg.CommitFirstView,
+
 	}
 
 	files := []dt.RelFilepath{"file.go"}
 	logger := slog.Default()
-	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil)
+	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil, DefaultGomionColors())
 
 	initialNodes := model.Tree().Nodes()
 	if len(initialNodes) == 0 {
@@ -248,13 +234,13 @@ func TestSelectedFile(t *testing.T) {
 			{
 				ID:   1,
 				Name: "Group 1",
-				Assignments: []*gompkg.FileAssignment{
-					{
-						FilePath: "file.go",
-						Blocks: []*gompkg.BlockAssignment{
-							{Index: 1, Type: "added", GroupID: 1},
-						},
-					},
+			},
+		},
+		FileAssignments: []*gompkg.FileAssignment{
+			{
+				FilePath: "file.go",
+				Blocks: []*gompkg.BlockAssignment{
+					{Index: 1, Type: "added", GroupID: 1},
 				},
 			},
 		},
@@ -266,12 +252,12 @@ func TestSelectedFile(t *testing.T) {
 		ModulePath:    "gommod",
 		Batches:       []*gompkg.CommitBatch{alt},
 		ActiveBatchID: 1,
-		ViewMode:      gompkg.CommitFirstView,
+
 	}
 
 	files := []dt.RelFilepath{"file.go"}
 	logger := slog.Default()
-	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil)
+	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil, DefaultGomionColors())
 
 	tree := model.Tree()
 	nodes := tree.Nodes()
@@ -319,19 +305,19 @@ func TestCommitFirstTreeHasCorrectNodeTypes(t *testing.T) {
 			{
 				ID:   1,
 				Name: "Test group",
-				Assignments: []*gompkg.FileAssignment{
-					{
-						FilePath: "gomtui/app_model.go",
-						Blocks: []*gompkg.BlockAssignment{
-							{Index: 1, Type: "added", GroupID: 1},
-						},
-					},
-					{
-						FilePath: "gompkg/types.go",
-						Blocks: []*gompkg.BlockAssignment{
-							{Index: 1, Type: "added", GroupID: 1},
-						},
-					},
+			},
+		},
+		FileAssignments: []*gompkg.FileAssignment{
+			{
+				FilePath: "gomtui/app_model.go",
+				Blocks: []*gompkg.BlockAssignment{
+					{Index: 1, Type: "added", GroupID: 1},
+				},
+			},
+			{
+				FilePath: "gompkg/types.go",
+				Blocks: []*gompkg.BlockAssignment{
+					{Index: 1, Type: "added", GroupID: 1},
 				},
 			},
 		},
@@ -343,7 +329,7 @@ func TestCommitFirstTreeHasCorrectNodeTypes(t *testing.T) {
 		ModulePath:    "gommod",
 		Batches:       []*gompkg.CommitBatch{alt},
 		ActiveBatchID: 1,
-		ViewMode:      gompkg.CommitFirstView,
+
 	}
 
 	files := []dt.RelFilepath{
@@ -352,7 +338,7 @@ func TestCommitFirstTreeHasCorrectNodeTypes(t *testing.T) {
 	}
 
 	logger := slog.Default()
-	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil)
+	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil, DefaultGomionColors())
 
 	tree := model.Tree()
 	if tree == nil {

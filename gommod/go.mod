@@ -1,56 +1,67 @@
 module github.com/mikeschinkel/gomion/gommod
 
-go 1.25.3
+go 1.25.7
 
 require (
+	charm.land/bubbles/v2 v2.0.0
+	charm.land/bubbletea/v2 v2.0.0
+	charm.land/lipgloss/v2 v2.0.0
 	github.com/alecthomas/chroma/v2 v2.23.1
-	github.com/charmbracelet/bubbles v0.21.0
-	github.com/charmbracelet/bubbletea v1.3.10
-	github.com/charmbracelet/lipgloss v1.1.0
-	github.com/charmbracelet/x/ansi v0.11.4
-	github.com/evertras/bubble-table v0.19.2
+	github.com/charmbracelet/x/ansi v0.11.6
+	github.com/google/uuid v1.6.0
 	github.com/jedib0t/go-pretty/v6 v6.7.8
 	github.com/lucasb-eyer/go-colorful v1.3.0
 	github.com/mikeschinkel/go-cfgstore v0.4.1
 	github.com/mikeschinkel/go-cliutil v0.3.0
+	github.com/mikeschinkel/go-diffutils v0.0.0
 	github.com/mikeschinkel/go-dt v0.5.0
 	github.com/mikeschinkel/go-dt/appinfo v0.2.1
 	github.com/mikeschinkel/go-dt/dtx v0.3.0
 	github.com/mikeschinkel/go-logutil v0.2.1
-	go.dalton.dog/bubbleup v1.2.0
+	github.com/mikeschinkel/go-tealeaves/teacrumbs v0.0.0
+	github.com/mikeschinkel/go-tealeaves/teadiffview v0.0.0-00010101000000-000000000000
+	github.com/mikeschinkel/go-tealeaves/teadrpdwn v0.3.0
+	github.com/mikeschinkel/go-tealeaves/teagrid v0.3.0
+	github.com/mikeschinkel/go-tealeaves/teahelp v0.3.0
+	github.com/mikeschinkel/go-tealeaves/teamodal v0.3.0
+	github.com/mikeschinkel/go-tealeaves/teanotify v0.3.0
+	github.com/mikeschinkel/go-tealeaves/teastatus v0.3.0
+	github.com/mikeschinkel/go-tealeaves/teatree v0.3.0
+	github.com/mikeschinkel/go-tealeaves/teatxtsnip v0.3.0
+	github.com/mikeschinkel/go-tealeaves/teautils v0.3.0
+	golang.design/x/clipboard v0.7.1
 	golang.org/x/exp v0.0.0-20260112195511-716be5621a96
 	golang.org/x/mod v0.32.0
-	golang.org/x/term v0.39.0
+	golang.org/x/term v0.40.0
 	golang.org/x/tools v0.41.0
 )
 
 require (
 	github.com/atotto/clipboard v0.1.4 // indirect
-	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect
-	github.com/charmbracelet/colorprofile v0.4.1 // indirect
-	github.com/charmbracelet/x/cellbuf v0.0.14 // indirect
+	github.com/charmbracelet/colorprofile v0.4.2 // indirect
+	github.com/charmbracelet/ultraviolet v0.0.0-20260223171050-89c142e4aa73 // indirect
 	github.com/charmbracelet/x/term v0.2.2 // indirect
-	github.com/clipperhouse/displaywidth v0.7.0 // indirect
-	github.com/clipperhouse/stringish v0.1.1 // indirect
-	github.com/clipperhouse/uax29/v2 v2.3.1 // indirect
+	github.com/charmbracelet/x/termios v0.1.1 // indirect
+	github.com/charmbracelet/x/windows v0.2.2 // indirect
+	github.com/clipperhouse/displaywidth v0.11.0 // indirect
+	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/dlclark/regexp2 v1.11.5 // indirect
-	github.com/erikgeiser/coninput v0.0.0-20211004153227-1c3628e74d0f // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
-	github.com/google/uuid v1.6.0 // indirect
-	github.com/mattn/go-isatty v0.0.20 // indirect
-	github.com/mattn/go-localereader v0.0.1 // indirect
-	github.com/mattn/go-runewidth v0.0.19 // indirect
-	github.com/muesli/ansi v0.0.0-20230316100256-276c6243b2f6 // indirect
+	github.com/mattn/go-runewidth v0.0.20 // indirect
 	github.com/muesli/cancelreader v0.2.2 // indirect
-	github.com/muesli/reflow v0.3.0 // indirect
-	github.com/muesli/termenv v0.16.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
-	github.com/stretchr/testify v1.11.1 // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
+	golang.org/x/exp/shiny v0.0.0-20260218203240-3dfff04db8fa // indirect
+	golang.org/x/image v0.36.0 // indirect
+	golang.org/x/mobile v0.0.0-20260204172633-1dceadbbeea3 // indirect
 	golang.org/x/sync v0.19.0 // indirect
-	golang.org/x/sys v0.40.0 // indirect
-	golang.org/x/text v0.33.0 // indirect
+	golang.org/x/sys v0.41.0 // indirect
+	golang.org/x/text v0.34.0 // indirect
 )
+
+replace github.com/mikeschinkel/go-diffutils => ../../go-pkgs/go-diffutils
+
+replace github.com/mikeschinkel/go-tealeaves/teadiffview => ../../go-pkgs/go-tealeaves/teadiffview
 
 replace github.com/mikeschinkel/go-dt => ../../go-pkgs/go-dt
 
@@ -64,7 +75,22 @@ replace github.com/mikeschinkel/go-cfgstore => ../../go-pkgs/go-cfgstore
 
 replace github.com/mikeschinkel/go-logutil => ../../go-pkgs/go-logutil
 
-replace github.com/evertras/bubble-table => ../../go-pkgs/bubble-table
+replace github.com/mikeschinkel/go-tealeaves/teagrid => ../../go-pkgs/go-tealeaves/teagrid
 
-replace go.dalton.dog/bubbleup => /Users/mikeschinkel/Projects/go-3rd-party/bubbleup
+replace github.com/mikeschinkel/go-tealeaves/teahelp => ../../go-pkgs/go-tealeaves/teahelp
 
+replace github.com/mikeschinkel/go-tealeaves/teanotify => ../../go-pkgs/go-tealeaves/teanotify
+
+replace github.com/mikeschinkel/go-tealeaves/teacrumbs => ../../go-pkgs/go-tealeaves/teacrumbs
+
+replace github.com/mikeschinkel/go-tealeaves/teadrpdwn => ../../go-pkgs/go-tealeaves/teadrpdwn
+
+replace github.com/mikeschinkel/go-tealeaves/teamodal => ../../go-pkgs/go-tealeaves/teamodal
+
+replace github.com/mikeschinkel/go-tealeaves/teastatus => ../../go-pkgs/go-tealeaves/teastatus
+
+replace github.com/mikeschinkel/go-tealeaves/teatxtsnip => ../../go-pkgs/go-tealeaves/teatxtsnip
+
+replace github.com/mikeschinkel/go-tealeaves/teatree => ../../go-pkgs/go-tealeaves/teatree
+
+replace github.com/mikeschinkel/go-tealeaves/teautils => ../../go-pkgs/go-tealeaves/teautils

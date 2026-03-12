@@ -5,21 +5,25 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path"
+	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
 	"github.com/mikeschinkel/go-cliutil"
 	"github.com/mikeschinkel/go-dt"
-	"github.com/mikeschinkel/gomion/gommod/bubblestatus"
-	"github.com/mikeschinkel/gomion/gommod/bubbleutils"
+	"github.com/mikeschinkel/go-tealeaves/teacrumbs"
+	"github.com/mikeschinkel/go-tealeaves/teahelp"
+	"github.com/mikeschinkel/go-tealeaves/teamodal"
+	"github.com/mikeschinkel/go-tealeaves/teanotify"
+	"github.com/mikeschinkel/go-tealeaves/teastatus"
+	"github.com/mikeschinkel/go-tealeaves/teautils"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
 	"github.com/mikeschinkel/gomion/gommod/gomcfg"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
 	"github.com/mikeschinkel/gomion/gommod/goutils"
-	"go.dalton.dog/bubbleup"
 )
 
 // AppModel is the main bubbletea model for the GRU staging editor
@@ -46,7 +50,7 @@ type AppModel struct {
 
 	// Generic viewer cache - preserves UI state when drilling up/down
 	// Key format: "UISelector:contextKey" (e.g., "FileIntentUI:/Users/mike/go-dt::gommod/gompkg")
-	viewerCache map[string]UIViewer
+	viewerCache map[string]StackViewer
 
 	// File Selection View state (legacy - will be replaced by viewStack)
 	layout FileIntentModel
@@ -61,24 +65,28 @@ type AppModel struct {
 
 	dirMetaLoaded map[dt.RelDirPath]struct{} // Track when a directory has had its file meta loaded
 
-	// Alert system for notifications
-	Alert bubbleup.AlertModel // Alert overlay for save notifications
+	// Notification system
+	Notify teanotify.NotifyModel // Notification overlay for save notifications
 
 	// Verification modal
-	verifyModal VerificationModel    // Verification progress/results modal
-	verifyCh    <-chan tea.Msg        // Channel for streaming verification messages
+	verifyModel VerifyModel          // Verification progress/results modal
+	verifyCh    <-chan tea.Msg       // Channel for streaming verification messages
 	repoConfig  *gomcfg.RepoConfigV1 // Repo config for verification settings
 
 	// Status bar
-	statusBar bubblestatus.Model
+	statusBar teastatus.StatusBarModel
 
 	// Help system (KeyRegistry)
-	keyRegistry *bubbleutils.KeyRegistry
-	helpVisor   HelpVisorModel // Stateful help visor with paging
+	keyRegistry *teautils.KeyRegistry
+	helpVisor   teahelp.HelpVisorModel // Stateful help visor with paging
 
 	// Centralized auto-save debouncing
 	saveSeq      int           // Sequence number for debouncing
 	saveDebounce time.Duration // 3 seconds default
+
+	// Theming
+	palette GomionPalette
+	theme   teautils.Theme
 
 	// UI state
 	ViewMode ViewMode
@@ -96,6 +104,12 @@ type AppModelArgs struct {
 }
 
 func NewAppModel(moduleDir dt.DirPath, args AppModelArgs) AppModel {
+	pal := GomionPalette{
+		System: teautils.AdaptiveSystemPalette(nil),
+		App:    DefaultGomionColors(),
+	}
+	theme := teautils.NewTheme(pal.System)
+
 	m := AppModel{
 		Keys:          DefaultAppKeyMap(),
 		context:       args.Context,
@@ -109,17 +123,22 @@ func NewAppModel(moduleDir dt.DirPath, args AppModelArgs) AppModel {
 		CommitScope:   args.CommitScope,
 		ViewMode:      FileIntentsView, // Start in File Selection View
 		dirMetaLoaded: make(map[dt.RelDirPath]struct{}),
-		viewerCache:   make(map[string]UIViewer),
-		statusBar:     bubblestatus.New(),
-		keyRegistry:   bubbleutils.NewKeyRegistry(),
-		helpVisor:     NewHelpVisorModel(),
+		viewerCache:   make(map[string]StackViewer),
+		palette:       pal,
+		theme:         theme,
+		statusBar:     teastatus.NewStatusBarModel().WithTheme(theme),
+		keyRegistry:   teautils.NewKeyRegistry(),
+		helpVisor:     teahelp.NewHelpVisorModel().WithTheme(theme),
 		saveDebounce:  3 * time.Second,
-		Alert: bubbleup.NewAlertModel(50, false, 3*time.Second).
-			WithMinWidth(10).
-			WithUnicodePrefix().
-			WithPosition(bubbleup.TopRightPosition).
-			WithAllowEscToClose(),
-		verifyModal: NewVerificationModel(&VerificationModelArgs{Logger: args.Logger}),
+		Notify: teanotify.NewNotifyModel(teanotify.NotifyOpts{
+			Width:            50,
+			Duration:         3 * time.Second,
+			MinWidth:         10,
+			UseUnicodePrefix: true,
+			AllowEscToClose:  true,
+			Position:         teanotify.TopRightPosition,
+		}).WithTheme(theme),
+		verifyModel: NewVerifyModel(&VerifyModelArgs{Logger: args.Logger, Palette: pal}),
 	}
 
 	// Register app-level keys
@@ -138,6 +157,12 @@ func (m AppModel) Context() context.Context {
 	return m.context
 }
 
+// AppColors returns the domain-specific color palette.
+func (m AppModel) AppColors() GomionColors { return m.palette.App }
+
+// Theme returns the UI theme derived from the system palette.
+func (m AppModel) Theme() teautils.Theme { return m.theme }
+
 // registerAppKeys registers app-level key bindings (for initial setup)
 func (m AppModel) registerAppKeys() AppModel {
 	m = m.registerAppKeysFirst()
@@ -147,9 +172,9 @@ func (m AppModel) registerAppKeys() AppModel {
 
 // registerAppKeysFirst registers high-priority app keys (shown before view keys)
 func (m AppModel) registerAppKeysFirst() AppModel {
-	m.keyRegistry.MustRegisterMany([]bubbleutils.KeyMeta{
+	m.keyRegistry.MustRegisterMany([]teautils.KeyMeta{
 		{
-			ID:             bubbleutils.MustParseKeyIdentifier("app.help"),
+			ID:             teautils.MustParseKeyIdentifier("app.help"),
 			Binding:        m.Keys.Help,
 			StatusBar:      true, // Always visible
 			StatusBarLabel: "Menu",
@@ -163,18 +188,10 @@ func (m AppModel) registerAppKeysFirst() AppModel {
 
 // registerAppKeysLast registers lower-priority app keys (shown after view keys)
 func (m AppModel) registerAppKeysLast() AppModel {
-	m.keyRegistry.MustRegisterMany([]bubbleutils.KeyMeta{
+	m.keyRegistry.MustRegisterMany([]teautils.KeyMeta{
 		// Note: Quit is registered by CommitTarget view (only valid at top level)
 		{
-			ID:        bubbleutils.MustParseKeyIdentifier("app.force-quit"),
-			Binding:   m.Keys.ForceQuit,
-			StatusBar: false,
-			HelpModal: true,
-			Category:  "System",
-			HelpText:  "Force quit immediately",
-		},
-		{
-			ID:        bubbleutils.MustParseKeyIdentifier("app.refresh"),
+			ID:        teautils.MustParseKeyIdentifier("app.refresh"),
 			Binding:   m.Keys.RefreshData,
 			StatusBar: false,
 			HelpModal: true,
@@ -182,7 +199,7 @@ func (m AppModel) registerAppKeysLast() AppModel {
 			HelpText:  "Refresh cached data",
 		},
 		{
-			ID:        bubbleutils.MustParseKeyIdentifier("app.view-verification"),
+			ID:        teautils.MustParseKeyIdentifier("app.view-verification"),
 			Binding:   m.Keys.ViewVerification,
 			StatusBar: false,
 			HelpModal: true,
@@ -199,7 +216,7 @@ func (m AppModel) registerAppKeysLast() AppModel {
 // Order: high-priority app keys, view keys, low-priority app keys
 //
 //goland:noinspection GoAssignmentToReceiver
-func (m AppModel) registerViewKeys(view UIViewer) AppModel {
+func (m AppModel) registerViewKeys(view StackViewer) AppModel {
 	// Clear all keys
 	m.keyRegistry.Clear()
 
@@ -223,7 +240,7 @@ func (m AppModel) Init() (cmd tea.Cmd) {
 	// (Model modifications in Init() are discarded - only commands persist)
 	return tea.Batch(
 		m.cmds.requestBootstrapCmd(m.Logger),
-		m.Alert.Init(),
+		m.Notify.Init(),
 	)
 }
 
@@ -231,26 +248,26 @@ func (m AppModel) Init() (cmd tea.Cmd) {
 //
 //goland:noinspection GoAssignmentToReceiver
 func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
-	var alertCmd tea.Cmd
-	var hadActiveAlert bool
+	var notifyCmd tea.Cmd
+	var hadActiveNotice bool
 
-	// Check if alert is active before updating (ESC will close it)
-	hadActiveAlert = m.Alert.HasActiveAlert()
+	// Check if notice is active before updating (ESC will close it)
+	hadActiveNotice = m.Notify.HasActiveNotice()
 
-	// Delegate all messages to Alert first (for ticks and ESC)
-	m, alertCmd = m.alertCmd(msg)
+	// Delegate all messages to Notify first (for ticks and ESC)
+	m, notifyCmd = m.notifyCmd(msg)
 
-	// If alert was active and this is ESC, consume it (don't pass to views)
-	if hadActiveAlert {
-		if keyMsg, ok := msg.(tea.KeyMsg); ok && keyMsg.String() == "esc" {
-			return m, alertCmd
+	// If notice was active and this is ESC, consume it (don't pass to views)
+	if hadActiveNotice {
+		if keyMsg, ok := msg.(tea.KeyPressMsg); ok && keyMsg.String() == "esc" {
+			return m, notifyCmd
 		}
 	}
 
 	m.Logger.Info("AppModel.Update()", teaMsgAttrs(msg))
 
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 
 		// When help visor is open, delegate ALL keys to it
 		if m.helpVisor.IsOpen() {
@@ -270,9 +287,6 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 			if m.viewStack != nil && m.viewStack.Depth() == 1 {
 				cmd = tea.Quit
 			}
-		case key.Matches(msg, m.Keys.ForceQuit):
-			// Ctrl+C always quits (emergency exit)
-			cmd = tea.Quit
 		case key.Matches(msg, m.Keys.RefreshData):
 			// Refresh caches (Ctrl+R)
 			cmd = m.Init()
@@ -287,8 +301,8 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 
 		case key.Matches(msg, m.Keys.ViewVerification):
 			// Re-view last verification output
-			if m.verifyModal.HasLastResult() {
-				m.verifyModal = m.verifyModal.ShowLastOutput()
+			if m.verifyModel.HasLastResult() {
+				m.verifyModel = m.verifyModel.ShowLastOutput()
 			}
 		}
 
@@ -300,26 +314,26 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 			m.Logger.Info("verifyStartMsg: using cached verification",
 				"module", msg.moduleInfo.Name,
 				"passed", state.Passed)
-			m.verifyModal = m.verifyModal.SetSize(m.Width, m.Height)
-			m.verifyModal = m.verifyModal.ShowCachedResult(msg.moduleInfo, cachedResult)
+			m.verifyModel = m.verifyModel.SetSize(m.Width, m.Height)
+			m.verifyModel = m.verifyModel.ShowCachedResult(msg.moduleInfo, cachedResult)
 		} else {
 			// No cache, stale cache, or failed - run fresh verification
 			m.Logger.Info("verifyStartMsg: running fresh verification",
 				"module", msg.moduleInfo.Name,
 				"has_cache", state != nil,
 				"is_fresh", isFresh)
-			m.verifyModal = m.verifyModal.SetSize(m.Width, m.Height)
-			m.verifyModal = m.verifyModal.Start(msg.moduleInfo)
-			cmd = m.cmds.startVerifyCmd(m.verifyModal.CancelContext(), msg.moduleInfo, m.repoConfig)
+			m.verifyModel = m.verifyModel.SetSize(m.Width, m.Height)
+			m.verifyModel = m.verifyModel.Start(m.Context(), msg.moduleInfo)
+			cmd = m.cmds.startVerifyCmd(m.verifyModel.CancelContext(), msg.moduleInfo, m.repoConfig)
 		}
 
 	case verifyRerunMsg:
 		// Force re-run verification (ignore cache)
 		m.Logger.Info("verifyRerunMsg: forcing fresh verification",
 			"module", msg.moduleInfo.Name)
-		m.verifyModal = m.verifyModal.SetSize(m.Width, m.Height)
-		m.verifyModal = m.verifyModal.Start(msg.moduleInfo)
-		cmd = m.cmds.startVerifyCmd(m.verifyModal.CancelContext(), msg.moduleInfo, m.repoConfig)
+		m.verifyModel = m.verifyModel.SetSize(m.Width, m.Height)
+		m.verifyModel = m.verifyModel.Start(m.Context(), msg.moduleInfo)
+		cmd = m.cmds.startVerifyCmd(m.verifyModel.CancelContext(), msg.moduleInfo, m.repoConfig)
 
 	case verifyChannelMsg:
 		// Store channel and start listening
@@ -328,22 +342,22 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 
 	case verifyOutputLineMsg:
 		// Stream a single output line to the modal
-		m.verifyModal = m.verifyModal.AddOutputLine(msg.toolName, msg.line)
+		m.verifyModel = m.verifyModel.AddOutputLine(msg.toolName, msg.line)
 		cmd = m.cmds.listenVerifyCmd(m.verifyCh)
 
 	case verifyToolDoneMsg:
 		// A tool finished — add its result and keep listening
-		m.verifyModal = m.verifyModal.AddToolResult(msg.toolResult)
+		m.verifyModel = m.verifyModel.AddToolResult(msg.toolResult)
 		cmd = m.cmds.listenVerifyCmd(m.verifyCh)
 
 	case verifyProgressMsg:
 		// Legacy streaming progress (kept for compatibility)
-		m.verifyModal = m.verifyModal.AddToolResult(msg.toolResult)
+		m.verifyModel = m.verifyModel.AddToolResult(msg.toolResult)
 
 	case verifyCompleteMsg:
 		// Verification completed — modal shows results
 		m.verifyCh = nil
-		m.verifyModal = m.verifyModal.Complete(msg.result)
+		m.verifyModel = m.verifyModel.Complete(msg.result)
 
 		// Save verification state with file hash
 		m.saveVerificationState(msg.moduleInfo, msg.result)
@@ -351,13 +365,13 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 	case verifyErrorMsg:
 		// Verification error
 		m.verifyCh = nil
-		m.verifyModal = m.verifyModal.Close()
-		cmd = m.Alert.NewAlertCmd(bubbleup.ErrorKey, fmt.Sprintf("Verification error: %v", msg.err))
+		m.verifyModel = m.verifyModel.Close()
+		cmd = m.Notify.NewNotifyCmd(teanotify.ErrorKey, fmt.Sprintf("Verification error: %v", msg.err))
 
 	case verifyCancelMsg:
 		// Verification cancelled
-		m.verifyModal = m.verifyModal.Close()
-		cmd = m.Alert.NewAlertCmd(bubbleup.InfoKey, "Verification cancelled")
+		m.verifyModel = m.verifyModel.Close()
+		cmd = m.Notify.NewNotifyCmd(teanotify.InfoKey, "Verification cancelled")
 
 	case verifyContinueToReviewMsg:
 		// User wants to continue to review after successful verification
@@ -367,10 +381,9 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 				modInfo := mip.ModuleInfo()
 				cmd = func() tea.Msg {
 					return DrillDownMsg{
-						Selector:     BatchAssignmentUI,
-						RepoRoot:     dt.DirPath(modInfo.RepoRoot),
-						ModulePath:   string(modInfo.RelPath),
-						Breadcrumb:   Breadcrumb{Text: "Commit Review"},
+						Selector:   BatchAssignmentUI,
+						RepoRoot:   modInfo.RepoRoot,
+						ModulePath: string(modInfo.RelPath),
 						IsVerified: true, // Verified!
 					}
 				}
@@ -380,7 +393,7 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 	case onErrorMsg:
 		switch {
 		case m.viewStack != nil && m.viewStack.Current() != nil:
-			cmd = m.Alert.NewAlertCmd(bubbleup.ErrorKey,
+			cmd = m.Notify.NewNotifyCmd(teanotify.ErrorKey,
 				fmt.Sprintf("ERROR: %s, %v", msg.msg, msg.err),
 			)
 		default:
@@ -389,7 +402,7 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 		}
 
 	case onInfoMsg:
-		cmd = m.Alert.NewAlertCmd(bubbleup.InfoKey, msg.msg)
+		cmd = m.Notify.NewNotifyCmd(teanotify.InfoKey, msg.msg)
 
 	case tea.WindowSizeMsg:
 		// Update AppModel dimensions
@@ -400,7 +413,7 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 		// Update help visor dimensions
 		m.helpVisor = m.helpVisor.SetSize(msg.Width, msg.Height)
 		// Update verification modal
-		m.verifyModal = m.verifyModal.SetSize(m.Width, m.Height)
+		m.verifyModel = m.verifyModel.SetSize(m.Width, m.Height)
 		// After dimensions are set, request view creation if not yet created
 		if m.viewStack == nil {
 			cmd = m.cmds.requestCreateViewCmd()
@@ -478,12 +491,12 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 	case commitPlanSavedMsg:
 		// Save completed - show alert if requested
 		if msg.showAlert {
-			cmd = m.Alert.NewAlertCmd(bubbleup.InfoKey, "Commit plan saved")
+			cmd = m.Notify.NewNotifyCmd(teanotify.InfoKey, "Commit plan saved")
 		}
 
 	case applyIgnoresCompleteMsg:
 		// Apply ignore/exclude completed - show success alert
-		cmd = m.Alert.NewAlertCmd(bubbleup.InfoKey, msg.message)
+		cmd = m.Notify.NewNotifyCmd(teanotify.InfoKey, msg.message)
 
 	//case directoryMetaLoadedMsg:
 	//
@@ -516,6 +529,18 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 			m.cmds.onErrorCmd("Failed to drill down", err)
 		}
 
+	case teacrumbs.CrumbClickedMsg:
+		// Click on a breadcrumb navigates back to that level
+		if m.viewStack != nil && msg.Index < m.viewStack.Depth()-1 {
+			var err error
+			cmd, err = m.viewStack.PopTo(msg.Index)
+			if err != nil {
+				m.Logger.Error("Failed to navigate to breadcrumb", "error", err)
+			} else if currentView := m.viewStack.Current(); currentView != nil {
+				m = m.registerViewKeys(currentView)
+			}
+		}
+
 	case DrillUpMsg:
 		// Handle drill-up navigation
 		if m.viewStack != nil && m.viewStack.CanDrillUp() {
@@ -542,13 +567,13 @@ end:
 	var viewStackCmd tea.Cmd
 
 	// Track if modal was open before update (to consume key events)
-	modalWasOpen := m.verifyModal.IsOpen()
+	modalWasOpen := m.verifyModel.IsOpen()
 
-	m.verifyModal, verifyModalCmd = m.verifyModal.Update(msg)
+	m.verifyModel, verifyModalCmd = m.verifyModel.Update(msg)
 
 	// Only pass messages to view stack if no modal is open
 	// This prevents key events (like ESC) from propagating through
-	if _, isKey := msg.(tea.KeyMsg); isKey && modalWasOpen {
+	if _, isKey := msg.(tea.KeyPressMsg); isKey && modalWasOpen {
 		// Modal consumed the key - don't pass to view stack
 	} else {
 		viewStackCmd = m.updateViewStack(msg)
@@ -556,17 +581,16 @@ end:
 
 	return m, tea.Batch(cmd,
 		viewStackCmd,
-		alertCmd,
+		notifyCmd,
 		verifyModalCmd,
 	)
 }
 
 func (m AppModel) handleDrillDown(msg DrillDownMsg) (cmd tea.Cmd, err error) {
-	var nextViewer UIViewer
-	var cachedViewer UIViewer
+	var nextViewer StackViewer
+	var cachedViewer StackViewer
 	var cached bool
 	var cacheKey string
-	var ctx AppDrillDownContext
 
 	if m.viewStack == nil {
 		err = NewErr(ErrViewStackEmpty)
@@ -576,26 +600,33 @@ func (m AppModel) handleDrillDown(msg DrillDownMsg) (cmd tea.Cmd, err error) {
 	// Build cache key: "UISelector:repoRoot::modulePath"
 	cacheKey = fmt.Sprintf("%s:%s::%s", msg.Selector, msg.RepoRoot, msg.ModulePath)
 
+	// BatchAssignmentUI must always be recreated to pick up file changes
+	// (git reset, external edits, etc.) that happened while in FileIntentUI.
+	if msg.Selector == BatchAssignmentUI {
+		delete(m.viewerCache, cacheKey)
+	}
+
 	// Check cache first
 	cachedViewer, cached = m.viewerCache[cacheKey]
 	if cached {
-		m.Logger.Info("Reusing cached UIViewer", "cache_key", cacheKey, "selector", msg.Selector)
+		m.Logger.Info("Reusing cached StackViewer", "cache_key", cacheKey, "selector", msg.Selector)
 		nextViewer = cachedViewer
 
 		// Update verification state on cached viewer if it supports it
-		if setter, ok := nextViewer.(VerifiedStateSetter); ok {
-			m.Logger.Info("handleDrillDown: calling SetVerified on cached viewer",
+		if updater, ok := nextViewer.(VerifiedStateUpdater); ok {
+			m.Logger.Info("handleDrillDown: calling WithVerified on cached viewer",
 				"isVerified", msg.IsVerified,
 				"selector", msg.Selector)
-			setter.SetVerified(msg.IsVerified)
+			nextViewer = updater.WithVerified(msg.IsVerified)
+			m.viewerCache[cacheKey] = nextViewer
 		} else {
-			m.Logger.Warn("handleDrillDown: cached viewer does not implement VerifiedStateSetter",
+			m.Logger.Warn("handleDrillDown: cached viewer does not implement VerifiedStateUpdater",
 				"selector", msg.Selector)
 		}
 	} else {
 		// Ask current viewer to create next viewer
-		m.Logger.Info("Creating new UIViewer", "cache_key", cacheKey, "selector", msg.Selector)
-		ctx = AppDrillDownContext{
+		m.Logger.Info("Creating new StackViewer", "cache_key", cacheKey, "selector", msg.Selector)
+		nextViewer, err = m.viewStack.Current().HandleDrillDown(msg, DrillDownArgs{
 			Context:     m.context,
 			Logger:      m.Logger,
 			Width:       m.Width,
@@ -603,12 +634,12 @@ func (m AppModel) handleDrillDown(msg DrillDownMsg) (cmd tea.Cmd, err error) {
 			CommitScope: m.CommitScope,
 			UserRepo:    m.UserRepo,
 			CommitPlans: m.commitPlans,
-		}
-
-		nextViewer, err = m.viewStack.Current().HandleDrillDown(msg, ctx)
+			Palette:     m.palette,
+			Theme:       m.theme,
+		})
 		if err != nil {
 			m.Logger.Error("Failed to create drill-down viewer", "error", err)
-			cmd = m.Alert.NewAlertCmd(bubbleup.ErrorKey,
+			cmd = m.Notify.NewNotifyCmd(teanotify.ErrorKey,
 				fmt.Sprintf("Failed to drill down: %v", err))
 			goto end
 		}
@@ -618,10 +649,10 @@ func (m AppModel) handleDrillDown(msg DrillDownMsg) (cmd tea.Cmd, err error) {
 	}
 
 	// Push to stack
-	cmd, err = m.viewStack.Push(nextViewer, msg.Breadcrumb)
+	cmd, err = m.viewStack.Push(nextViewer)
 	if err != nil {
 		m.Logger.Error("Failed to push view to stack", "error", err)
-		cmd = m.Alert.NewAlertCmd(bubbleup.ErrorKey,
+		cmd = m.Notify.NewNotifyCmd(teanotify.ErrorKey,
 			fmt.Sprintf("Failed to push view: %v", err))
 	}
 
@@ -649,65 +680,106 @@ func (m AppModel) updateViewStack(msg tea.Msg) (cmd tea.Cmd) {
 	// Delegate to current view in ViewStack
 	model, cmd = m.viewStack.Current().Update(msg)
 	// Update the current view in stack (BubbleTea models are immutable)
-	m.viewStack.UpdateCurrent(model.(UIViewer))
+	m.viewStack.UpdateCurrent(model.(StackViewer))
 
 end:
 	return cmd
 }
 
+// trimGitURL normalizes a remote URL to "host/owner/repo" format.
+// Handles SSH (git@github.com:user/repo.git) and HTTPS (https://github.com/user/repo.git).
+func trimGitURL(url string) string {
+	url = strings.TrimPrefix(url, "git@")
+	url = strings.TrimPrefix(url, "https://")
+	url = strings.TrimPrefix(url, "http://")
+	url = strings.TrimSuffix(url, ".git")
+	// SSH URLs use ":" between host and path — normalize to "/"
+	url = strings.Replace(url, ":", "/", 1)
+	return url
+}
+
+// breadcrumbStyles builds teacrumbs.Styles from the GomionColors palette.
+func (m AppModel) breadcrumbStyles() teacrumbs.Styles {
+	colors := m.palette.App
+	// TODO: Any reason this cannot be cached instead of reinstantiated each view?
+	return teacrumbs.Styles{
+		ParentStyle:    colors.BreadcrumbParent.Foreground().Bold(false),
+		CurrentStyle:   colors.BreadcrumbCurrent.Foreground().Bold(true),
+		SeparatorStyle: colors.BreadcrumbSeparator.Foreground(),
+		HoverStyle:     colors.BreadcrumbHover.Foreground().Underline(true),
+	}
+}
+
 // View implements tea.Model - dispatches to view-specific renderers
-func (m AppModel) View() string {
+func (m AppModel) View() tea.View {
 	var breadcrumbs string
 	var mainView string
 	var fullView string
-	var currentView UIViewer
+	var currentView StackViewer
+	var v tea.View
 
 	// Check if ViewStack is initialized
 	if m.viewStack == nil || m.viewStack.Current() == nil {
-		return "Initializing..."
+		v = tea.NewView("Initializing...")
+		v.AltScreen = true
+		v.MouseMode = tea.MouseModeAllMotion
+		return v
 	}
 
 	currentView = m.viewStack.Current()
 
 	// Check if current view is ready to render
 	if !currentView.CanView() {
-		return "Loading..."
+		v = tea.NewView("Loading...")
+		v.AltScreen = true
+		v.MouseMode = tea.MouseModeAllMotion
+		return v
 	}
 
-	// Render breadcrumbs (always add newline to reserve space for alert overlay)
-	trail := m.viewStack.Breadcrumbs()
-	breadcrumbs = RenderBreadcrumbs(trail, m.Width)
-	breadcrumbs = breadcrumbs + "\n" // Always add newline, even if empty
+	// Render breadcrumbs (always add newline to reserve space for notification overlay)
+	bcView := m.viewStack.BreadcrumbsView(m.Width)
+	breadcrumbs = bcView.Content + "\n" // Always add newline, even if empty
 
 	// Render current view
-	mainView = currentView.View()
+	mainView = currentView.View().Content
 
-	// Render status bar via bubblestatus.Model
+	// Render status bar via teastatus.Model
 	m.statusBar = m.statusBar.SetMenuItems(m.buildStatusBarMenuItems()).
 		SetIndicators(m.buildStatusBarIndicators())
-	statusBarStr := " " + m.statusBar.View()
+	statusBarStr := " " + m.statusBar.View().Content
 
 	// Combine breadcrumbs + main view + status bar
 	fullView = breadcrumbs + mainView + "\n" + statusBarStr
 
 	// Overlay help visor if open
 	if m.helpVisor.IsOpen() {
-		fullView = m.helpVisor.OverlayOnView(fullView)
+		helpView := m.helpVisor.View().Content
+		helpLines := strings.Split(helpView, "\n")
+		mainLines := strings.Split(fullView, "\n")
+		row := len(mainLines) - len(helpLines) - 1
+		if row < 0 {
+			row = 0
+		}
+		fullView = teamodal.OverlayModal(fullView, helpView, row, 2)
 	}
 
 	// Overlay verification modal if open
-	if m.verifyModal.IsOpen() {
-		fullView = m.verifyModal.OverlayModal(fullView)
+	if m.verifyModel.IsOpen() {
+		fullView = m.verifyModel.OverlayModal(fullView)
 	}
 
-	// Overlay alert
-	return m.Alert.Render(fullView)
+	// Overlay notification
+	v = tea.NewView(m.Notify.Render(fullView))
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeAllMotion
+	v.OnMouse = bcView.OnMouse
+	return v
 }
 
 // buildStatusBarMenuItems assembles menu items from app-level and current view.
-func (m AppModel) buildStatusBarMenuItems() (items []bubblestatus.MenuItem) {
+func (m AppModel) buildStatusBarMenuItems() (items []teastatus.MenuItem) {
 	// App-level first: [?] Menu
-	items = append(items, bubblestatus.NewMenuItemFromBinding(m.Keys.Help, "Menu"))
+	items = append(items, teastatus.NewMenuItemFromBinding(m.Keys.Help, "Menu"))
 
 	// Current view's dynamic items
 	currentView := m.viewStack.Current()
@@ -719,24 +791,27 @@ func (m AppModel) buildStatusBarMenuItems() (items []bubblestatus.MenuItem) {
 }
 
 // buildStatusBarIndicators assembles indicators from app-level and current view.
-func (m AppModel) buildStatusBarIndicators() (indicators []bubblestatus.StatusIndicator) {
+func (m AppModel) buildStatusBarIndicators() (indicators []teastatus.StatusIndicator) {
 	// App-level verification indicator (before view indicators)
-	switch m.verifyModal.State() {
-	case VerifyStateRunning:
-		indicators = append(indicators, bubblestatus.StatusIndicator{
-			Text:  fmt.Sprintf("VERIFYING %d", m.verifyModal.OutputLineCount()),
-			Style: lipgloss.NewStyle().Foreground(lipgloss.Color(YellowColor)).Bold(true),
+	switch m.verifyModel.State() {
+	case RunningVerifyState:
+		indicators = append(indicators, teastatus.StatusIndicator{
+			Text:  fmt.Sprintf("VERIFYING %d", m.verifyModel.OutputLineCount()),
+			Style: m.palette.System.StatusWarn.Foreground().Bold(true),
 		})
-	case VerifyStateComplete:
-		indicators = append(indicators, bubblestatus.StatusIndicator{
+	case CompleteVerifyState:
+		indicators = append(indicators, teastatus.StatusIndicator{
 			Text:  "VERIFIED",
-			Style: lipgloss.NewStyle().Foreground(lipgloss.Color(GreenColor)).Bold(true),
+			Style: m.palette.System.StatusSuccess.Foreground().Bold(true),
 		})
-	case VerifyStateFailed:
-		indicators = append(indicators, bubblestatus.StatusIndicator{
+	case FailedVerifyState:
+		indicators = append(indicators, teastatus.StatusIndicator{
 			Text:  "VERIFY FAILED",
-			Style: lipgloss.NewStyle().Foreground(lipgloss.Color(RedColor)).Bold(true),
+			Style: m.palette.System.StatusError.Foreground().Bold(true),
 		})
+
+	default:
+		// Just here to keep the linter quite
 	}
 
 	// Current view's indicators
@@ -746,7 +821,6 @@ func (m AppModel) buildStatusBarIndicators() (indicators []bubblestatus.StatusIn
 	}
 	return indicators
 }
-
 
 //func (m AppModel) CreateLayout() (model FileIntentModel, err error) {
 //	// Ensure commit plan exists
@@ -783,9 +857,16 @@ func (m AppModel) bootstrap() (_ AppModel, cmd tea.Cmd, err error) {
 	// Universal initialization: ensure modulePath
 	m, cmd = m.ensureModulePath()
 
+	// Initialize notification model (validates opts and registers notices)
+	m.Notify, err = m.Notify.Initialize()
+	if err != nil {
+		goto end
+	}
+
 	// Load repo config for verification settings
 	m.loadRepoConfig()
 
+end:
 	return m, cmd, err
 }
 
@@ -811,6 +892,8 @@ func (m AppModel) createView() (_ AppModel, cmd tea.Cmd, err error) {
 		Width:    m.Width,
 		Height:   m.Height,
 		ScanDirs: scanDirs,
+		Palette:  m.palette,
+		Theme:    m.theme,
 	})
 
 	// Initialize (builds tree and path viewer)
@@ -820,7 +903,7 @@ func (m AppModel) createView() (_ AppModel, cmd tea.Cmd, err error) {
 		goto end
 	}
 
-	remoteURL, err = m.UserRepo.CurrentRemoteURL()
+	remoteURL, err = m.UserRepo.CurrentRemoteURL(m.Context())
 	if err != nil {
 		dir := m.UserRepo.Root
 		m.Logger.Error("Failed to acquire remote URL for current repo", "dir", dir, "error", err)
@@ -828,8 +911,12 @@ func (m AppModel) createView() (_ AppModel, cmd tea.Cmd, err error) {
 		goto end
 	}
 
-	// Initialize ViewStack with CommitTargetModel
-	m.viewStack = NewViewStack(&targetModel, Breadcrumb{Text: string(remoteURL)})
+	// Set breadcrumb fields on the target model
+	targetModel.repoLabel = trimGitURL(string(remoteURL))
+	targetModel.repoShort = path.Base(targetModel.repoLabel)
+
+	// Initialize ViewStack with CommitTargetModel and breadcrumb styles
+	m.viewStack = NewViewStack(&targetModel, m.breadcrumbStyles())
 
 	// Register keys for the initial view
 	m.registerViewKeys(&targetModel)
@@ -844,48 +931,45 @@ end:
 	return m, cmd, err
 }
 
-// updateFileIntents handles updates for file selection view
-// Returns updated model and command (following BubbleTea's immutable Elm architecture)
+// notifyCmd delegates a message to the notification model and returns the updated AppModel.
 //
 //goland:noinspection GoAssignmentToReceiver
-func (m AppModel) alertCmd(msg tea.Msg) (_ AppModel, cmd tea.Cmd) {
-	alertModel, alertCmd := m.Alert.Update(msg)
-	m.Alert = alertModel.(bubbleup.AlertModel)
-	return m, alertCmd
+func (m AppModel) notifyCmd(msg tea.Msg) (_ AppModel, cmd tea.Cmd) {
+	m.Notify, cmd = m.Notify.Update(msg)
+	return m, cmd
 }
 
-// renderFileSelectionView renders the file selection view
-func (m AppModel) renderFileSelectionView() string {
-	var breadcrumbs string
-	var mainView string
-	var fullView string
-
-	// Check if layout is initialized before delegating
-	if !m.layout.CanView() {
-		return "Initializing..."
-	}
-
-	// Render breadcrumbs if viewStack exists
-	if m.viewStack != nil {
-		trail := m.viewStack.Breadcrumbs()
-		breadcrumbs = RenderBreadcrumbs(trail, m.Width)
-		breadcrumbs = breadcrumbs + "\n"
-	}
-
-	// Delegate to current view for rendering
-	if m.viewStack != nil && m.viewStack.Current() != nil {
-		mainView = m.viewStack.Current().View()
-	} else {
-		// Fallback to legacy layout
-		mainView = m.layout.View()
-	}
-
-	// Combine breadcrumbs + main view
-	fullView = breadcrumbs + mainView
-
-	// Overlay alert on top of all content (MUST be last)
-	return m.Alert.Render(fullView)
-}
+//// renderFileSelectionView renders the file selection view
+//func (m AppModel) renderFileSelectionView() string {
+//	var breadcrumbs string
+//	var mainView string
+//	var fullView string
+//
+//	// Check if layout is initialized before delegating
+//	if !m.layout.CanView() {
+//		return "Initializing..."
+//	}
+//
+//	// Render breadcrumbs if viewStack exists
+//	if m.viewStack != nil {
+//		breadcrumbs = m.viewStack.BreadcrumbsView(m.Width, m.breadcrumbStyles()).Content
+//		breadcrumbs = breadcrumbs + "\n"
+//	}
+//
+//	// Delegate to current view for rendering
+//	if m.viewStack != nil && m.viewStack.Current() != nil {
+//		mainView = m.viewStack.Current().View().Content
+//	} else {
+//		// Fallback to legacy layout
+//		mainView = m.layout.View().Content
+//	}
+//
+//	// Combine breadcrumbs + main view
+//	fullView = breadcrumbs + mainView
+//
+//	// Overlay notification on top of all content (MUST be last)
+//	return m.Notify.Render(fullView)
+//}
 
 // ensureModulePath ensures that modulePath will have a valid value
 func (m AppModel) ensureModulePath() (_ AppModel, cmd tea.Cmd) {

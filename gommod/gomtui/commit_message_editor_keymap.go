@@ -1,6 +1,6 @@
 package gomtui
 
-import "github.com/charmbracelet/bubbles/key"
+import "charm.land/bubbles/v2/key"
 
 // CommitMessageEditorKeyMap defines the key bindings for the commit message editor
 type CommitMessageEditorKeyMap struct {
@@ -10,7 +10,7 @@ type CommitMessageEditorKeyMap struct {
 	Commit   key.Binding // c - execute commit
 
 	// Edit mode keys
-	NextField key.Binding // tab - move to next field (title <-> body)
+	NextField key.Binding // tab - move to next field (type → subject → body)
 	PrevField key.Binding // shift+tab - move to previous field
 	Save      key.Binding // ctrl+s/alt+s - save changes
 	Cancel    key.Binding // esc - cancel edit (preserves unsaved text)
@@ -22,15 +22,15 @@ func DefaultCommitMessageEditorKeyMap() CommitMessageEditorKeyMap {
 	return CommitMessageEditorKeyMap{
 		// Read-only mode
 		Edit: key.NewBinding(
-			key.WithKeys("e"),
+			key.WithKeys("e", "E"),
 			key.WithHelp("e", "edit message"),
 		),
 		Messages: key.NewBinding(
-			key.WithKeys("m"),
+			key.WithKeys("m", "M"),
 			key.WithHelp("m", "messages"),
 		),
 		Commit: key.NewBinding(
-			key.WithKeys("c"),
+			key.WithKeys("c", "C"),
 			key.WithHelp("c", "commit"),
 		),
 

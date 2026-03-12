@@ -2,7 +2,7 @@ package gompkg
 
 import (
 	"github.com/mikeschinkel/go-dt"
-	"github.com/mikeschinkel/gomion/gommod/bubbletree"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 )
 
@@ -36,8 +36,8 @@ func NewPlanFileset(cp *CommitPlan, relPath dt.RelDirPath) *PlanFileset {
 }
 
 // FilesSlice returns all files that belong to this fileset
-func (fs *PlanFileset) FilesSlice() []*bubbletree.File {
-	files := make([]*bubbletree.File, 0)
+func (fs *PlanFileset) FilesSlice() []*teatree.File {
+	files := make([]*teatree.File, 0)
 	for _, entry := range fs.CommitPlan.Files {
 		if entry.Fileset == fs {
 			files = append(files, entry.File)

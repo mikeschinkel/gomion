@@ -4,34 +4,109 @@ import (
 	"log/slog"
 	"path/filepath"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/mikeschinkel/go-dt"
-	"github.com/mikeschinkel/gomion/gommod/bubbletree"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
 )
 
-// FileIntentTreeModel wraps bubbletree.Model for hierarchical file display
+// FileIntentTreeModel wraps teatree.Model for hierarchical file display
 type FileIntentTreeModel struct {
 	Logger *slog.Logger
-	model  bubbletree.Model[bubbletree.File]
+	model  teatree.TreeModel[teatree.File]
 }
 type FileIntentTreeModelArgs struct {
-	CommitPlan  *gompkg.CommitPlan
-	Height      int
-	IntentFunc  func(dt.RelFilepath) gomion.FileIntent
-	Logger      *slog.Logger
-	CommitScope gomion.CommitScope // Module or Repo scope
-	ModulePath  dt.RelDirPath      // For module scope filtering
+	CommitPlan     *gompkg.CommitPlan
+	Height         int
+	IntentFunc     func(dt.RelFilepath) gomion.FileIntent
+	Logger         *slog.Logger
+	CommitScope    gomion.CommitScope // Module or Repo scope
+	ModulePath     dt.RelDirPath      // For module scope filtering
+	CommitGroupPaths []dt.RelDirPath    // All paths in the commit group (primary + companions)
+	Colors         GomionColors       // Domain colors for intent rendering
+}
+
+// filterByCommitGroup filters files to include only those belonging to any
+// of the commit group paths, excluding nested sub-modules within each member.
+func filterByCommitGroup(files []*teatree.File, args FileIntentTreeModelArgs) (filtered []*teatree.File) {
+	var companionSet map[dt.RelDirPath]bool
+	var filters []gitutils.FileFilter
+	var nestedModules []dt.PathSegments
+
+	filtered = make([]*teatree.File, 0, len(files))
+
+	// Build a set of commit group paths for quick lookup
+	companionSet = make(map[dt.RelDirPath]bool, len(args.CommitGroupPaths))
+	for _, cp := range args.CommitGroupPaths {
+		companionSet[cp] = true
+	}
+
+	// Build a filter per companion path
+	filters = make([]gitutils.FileFilter, 0, len(args.CommitGroupPaths))
+	for _, cp := range args.CommitGroupPaths {
+		filters = append(filters, gitutils.CreateDirPathFilter(cp))
+	}
+
+	// Build exclusion set: filesets NOT in companion set but nested under a companion
+	nestedModules = make([]dt.PathSegments, 0)
+	for _, fs := range args.CommitPlan.Filesets {
+		if companionSet[fs.RelPath] {
+			continue // This IS a companion, don't exclude
+		}
+		// Check if this fileset is nested under any companion
+		for _, cp := range args.CommitGroupPaths {
+			expectedPrefix := cp + "/"
+			if cp == "" || fs.RelPath.HasPrefix(expectedPrefix) {
+				nestedPrefix := fs.RelPath + "/"
+				nestedModules = append(nestedModules, nestedPrefix)
+				break
+			}
+		}
+	}
+
+	for _, file := range files {
+		// Must match at least one companion filter
+		matchesCompanion := false
+		for _, filter := range filters {
+			if filter(file.Path) {
+				matchesCompanion = true
+				break
+			}
+		}
+		if !matchesCompanion {
+			continue
+		}
+		// Must NOT be in any nested module
+		inNestedModule := false
+		for _, nestedPrefix := range nestedModules {
+			if file.Path.HasPrefix(nestedPrefix) {
+				inNestedModule = true
+				break
+			}
+		}
+		if inNestedModule {
+			continue
+		}
+		filtered = append(filtered, file)
+	}
+
+	return filtered
 }
 
 // filterFilesByScope filters files based on commit scope (module vs repo)
 // - RepoScope: includes all files
 // - ModuleScope: includes only files within the specified module path, excluding nested modules
-func filterFilesByScope(files []*bubbletree.File, args FileIntentTreeModelArgs) (filtered []*bubbletree.File) {
+func filterFilesByScope(files []*teatree.File, args FileIntentTreeModelArgs) (filtered []*teatree.File) {
 	var filter gitutils.FileFilter
 	var nestedModules []dt.PathSegments
+
+	// Commit group mode: show files from all members (primary + companions)
+	if len(args.CommitGroupPaths) > 0 {
+		filtered = filterByCommitGroup(files, args)
+		goto end
+	}
 
 	if args.CommitScope == gomion.RepoScope {
 		// Repo scope shows all files
@@ -40,7 +115,7 @@ func filterFilesByScope(files []*bubbletree.File, args FileIntentTreeModelArgs) 
 	}
 
 	// Module scope: filter to just files in this module, excluding nested modules
-	filtered = make([]*bubbletree.File, 0, len(files))
+	filtered = make([]*teatree.File, 0, len(files))
 	filter = gitutils.CreateDirPathFilter(args.ModulePath)
 
 	// Build list of nested module prefixes to exclude
@@ -103,10 +178,15 @@ func NewFileIntentTreeModel(args FileIntentTreeModelArgs) (m FileIntentTreeModel
 	files = filterFilesByScope(files, args)
 
 	// Determine root node name (module/repo directory name)
+	// For commit group mode: use repo name as synthetic root (member files have full relative paths)
 	// For root modules: use repo name as synthetic root
 	// For non-root modules: use empty root (files already have module prefix)
 	var rootName string
 	switch {
+	case len(args.CommitGroupPaths) > 0:
+		// Commit group: files have full paths like "dtx/test/go.mod"
+		// Use repo base name as root so single-child collapsing merges naturally
+		rootName = filepath.Base(string(args.CommitPlan.RepoRoot))
 	case args.ModulePath == "":
 		rootName = filepath.Base(string(args.CommitPlan.RepoRoot))
 	default:
@@ -115,30 +195,30 @@ func NewFileIntentTreeModel(args FileIntentTreeModelArgs) (m FileIntentTreeModel
 		rootName = ""
 	}
 
-	tree := NewFileIntentTree(files, rootName, args.IntentFunc)
+	tree := NewFileIntentTree(files, rootName, args.IntentFunc, args.Colors)
 
 	// Create BubbleTea model
-	m.model = bubbletree.NewModel(tree.tree, args.Height)
+	m.model = teatree.NewTreeModel(tree.tree, args.Height)
 	m.Logger = args.Logger
 
 	return m
 }
 
 // NewEmptyFileIntentTreeModel creates an empty tree with a message
-func NewEmptyFileIntentTreeModel(message string, height int, intentionFn func(dt.RelFilepath) gomion.FileIntent) FileIntentTreeModel {
+func NewEmptyFileIntentTreeModel(message string, height int, intentionFn func(dt.RelFilepath) gomion.FileIntent, colors GomionColors) FileIntentTreeModel {
 	// Create a single node with the message
-	nodes := []*bubbletree.FileNode{
-		bubbletree.NewNode("empty", message, bubbletree.File{
+	nodes := []*teatree.FileNode{
+		teatree.NewNode("empty", message, teatree.File{
 			Path: dt.RelFilepath(""),
 		}),
 	}
 
-	tree := bubbletree.NewTree[bubbletree.File](nodes, &bubbletree.TreeArgs[bubbletree.File]{
-		NodeProvider: NewFileIntentNodeProvider(intentionFn),
+	tree := teatree.NewTree[teatree.File](nodes, &teatree.TreeArgs[teatree.File]{
+		NodeProvider: NewFileIntentNodeProvider(intentionFn, colors),
 	})
 
 	return FileIntentTreeModel{
-		model: bubbletree.NewModel(tree, height),
+		model: teatree.NewTreeModel(tree, height),
 	}
 }
 
@@ -161,19 +241,19 @@ func (m FileIntentTreeModel) Update(msg tea.Msg) (_ FileIntentTreeModel, cmd tea
 		// Just re-rendering will pick up the new intent colors
 		// Force a refresh by calling the model's update with nil to trigger re-render
 	default:
-		m.Logger.Info("bubbletree.Model.Update()", teaMsgAttrs(msg))
+		m.Logger.Info("teatree.Model.Update()", teaMsgAttrs(msg))
 		m.model, cmd = m.model.Update(msg)
 	}
 	return m, cmd
 }
 
 // View renders the tree
-func (m FileIntentTreeModel) View() string {
+func (m FileIntentTreeModel) View() tea.View {
 	return m.model.View()
 }
 
 // SelectedFile returns the currently selected file/folder
-func (m FileIntentTreeModel) SelectedFile() *bubbletree.File {
+func (m FileIntentTreeModel) SelectedFile() *teatree.File {
 	node := m.model.FocusedNode()
 	if node == nil {
 		return nil
@@ -192,12 +272,12 @@ func (m FileIntentTreeModel) SelectedFilePath() dt.RelFilepath {
 }
 
 // FocusedNode returns the currently selected node
-func (m FileIntentTreeModel) FocusedNode() *bubbletree.FileNode {
+func (m FileIntentTreeModel) FocusedNode() *teatree.FileNode {
 	return m.model.FocusedNode()
 }
 
 // Tree returns the underlying tree structure
-func (m FileIntentTreeModel) Tree() *bubbletree.Tree[bubbletree.File] {
+func (m FileIntentTreeModel) Tree() *teatree.Tree[teatree.File] {
 	return m.model.Tree()
 }
 

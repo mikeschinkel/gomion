@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"os"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/mikeschinkel/go-cliutil"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-dt/dtx"
@@ -41,7 +41,7 @@ func New(args TUIArgs) *TUI {
 // It takes the CLI args and launches the bubbletea app
 // NOTE: This single-module entry point is temporary. Eventually this will be
 // called from a multi-module tree view where user selects which module to work on.
-func (t *TUI) Run(startDir dt.DirPath) (err error) {
+func (t *TUI) Run(ctx context.Context, startDir dt.DirPath) (err error) {
 	var moduleDir dt.DirPath
 	var userRepo *gitutils.Repo
 	var exists bool
@@ -81,7 +81,7 @@ func (t *TUI) Run(startDir dt.DirPath) (err error) {
 	}
 
 	// OpenRepo user repository
-	userRepo, err = gitutils.OpenRepo(moduleDir)
+	userRepo, err = gitutils.OpenRepo(ctx, moduleDir)
 	if err != nil {
 		err = NewErr(ErrGit, err)
 		goto end
@@ -94,7 +94,7 @@ func (t *TUI) Run(startDir dt.DirPath) (err error) {
 	// Instantiate AppModel
 	// Default to ModuleScope - will eventually be passed from a module selector UI
 	state = NewAppModel(moduleDir, AppModelArgs{
-		Context:     context.Background(),
+		Context:     ctx,
 		UserRepo:    userRepo,
 		Writer:      t.Writer,
 		Logger:      t.Logger,
@@ -103,7 +103,12 @@ func (t *TUI) Run(startDir dt.DirPath) (err error) {
 	})
 
 	// Launch BubbleTea program
-	program = tea.NewProgram(state, tea.WithAltScreen(), tea.WithMouseCellMotion())
+	// WithoutSignalHandler() disables the default signal handler so Ctrl+C is passed
+	// to the application as a key event instead of sending SIGINT. This allows
+	// Ctrl+C to be used for copy operations in the text editor.
+	program = tea.NewProgram(state,
+		tea.WithoutSignalHandler(),
+	)
 	_, err = program.Run()
 	if err != nil {
 		err = NewErr(ErrGit, err)

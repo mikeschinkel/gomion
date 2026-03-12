@@ -148,20 +148,26 @@ func (r *Repo) GetStagedDiff(ctx context.Context) (diff string, err error) {
 }
 
 // FindBaselineTag finds the most recent reachable semver tag to use as a baseline
-// for comparison. This is typically the latest release tag.
+// for comparison. Uses git describe for O(1) lookup instead of iterating all tags.
 func (r *Repo) FindBaselineTag(ctx context.Context, moduleRelDir dt.PathSegments) (tag string, err error) {
-	var headCommit string
+	var matchPattern string
+	var prefix string
 
-	// Get current HEAD commit
-	headCommit, err = r.RevParse("HEAD")
-	if err != nil {
-		goto end
+	prefix = string(moduleRelDir)
+	if prefix == "" || prefix == "." {
+		matchPattern = "v[0-9]*"
+	} else {
+		matchPattern = prefix + "/v[0-9]*"
 	}
 
-	// Find latest reachable semver tag
-	tag, err = r.LatestTag(ctx, headCommit, &LatestTagArgs{
-		ModuleRelPath: dt.RelDirPath(moduleRelDir),
-	})
+	// Single subprocess: git describe --tags --match <pattern> --abbrev=0 HEAD
+	tag, err = r.runGit(ctx, r.Root, "describe", "--tags", "--match", matchPattern, "--abbrev=0", "HEAD")
+	if err != nil {
+		// TODO — This should ONLY return ErrNoSemverTags when the error indicates that, NOT FOR ALL ERRORS
+		err = ErrNoSemverTags
+		goto end
+	}
+	tag = strings.TrimSpace(tag)
 
 end:
 	return tag, err

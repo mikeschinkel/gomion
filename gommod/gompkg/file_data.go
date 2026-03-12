@@ -1,7 +1,6 @@
 package gompkg
 
 import (
-	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
 )
 
@@ -9,11 +8,6 @@ type FileData struct {
 	FileStatus gitutils.FileStatus
 	Hunks      []Hunk
 	YOffset    int // Viewport scroll position
-}
-
-func (fd FileData) Load(fp dt.Filepath) (err error) {
-	panic("not implemented")
-	return err
 }
 
 func NewFileData(status gitutils.FileStatus) *FileData {

@@ -4,15 +4,15 @@ package gomcfg
 // This is the config layer that uses only basic types (strings, ints) that marshal cleanly to JSON.
 // Storage: .git/info/gomion/commit-plan.json (embedded in CommitPlanV1, NOT a separate file)
 type CommitReviewDataV1 struct {
+	// ModulePath identifies which module this review belongs to
+	ModulePath string `json:"module_path"`
+
 	// Batches holds multiple grouping perspectives (user and AI generated)
 	// JSON key is "batches"
 	Batches []BatchV1 `json:"batches"`
 
 	// ActiveBatchID is the ID of the currently active batch
 	ActiveBatchID int `json:"active_batch_id"`
-
-	// ViewMode is either "file_first" or "commit_first"
-	ViewMode string `json:"view_mode"`
 
 	// TreeUIState holds the expanded/collapsed state of tree nodes (optional, for UI restoration)
 	TreeUIState *TreeUIStateV1 `json:"tree_ui_state,omitempty"`
@@ -45,6 +45,10 @@ type BatchV1 struct {
 	// CommitGroups holds the commit groups within this batch
 	CommitGroups []GroupV1 `json:"commit_groups"`
 
+	// FileAssignments holds all file assignments (flat, not nested in groups).
+	// Group membership is derived from BlockAssignment.LineGroupIDs.
+	FileAssignments []FileAssignmentV1 `json:"file_assignments,omitempty"`
+
 	// CreatedAt is the RFC3339 formatted timestamp when this batch was created
 	CreatedAt string `json:"created_at"`
 
@@ -56,6 +60,9 @@ type BatchV1 struct {
 
 	// ForkedAt is the RFC3339 formatted timestamp when this batch was forked (empty if not forked)
 	ForkedAt string `json:"forked_at,omitempty"`
+
+	// Archived is true when all files from this batch have been committed
+	Archived bool `json:"archived,omitempty"`
 }
 
 // RecommendationDataV1 stores AI recommendation metadata for persistence.
@@ -82,8 +89,9 @@ type GroupV1 struct {
 	// Name is a short descriptive name for the commit
 	Name string `json:"name"`
 
-	// Files holds the file assignments for this group
-	Files []FileAssignmentV1 `json:"files"`
+	// Files is LEGACY: only used for reading old-format data.
+	// New data stores file assignments at the batch level in BatchV1.FileAssignments.
+	Files []FileAssignmentV1 `json:"files,omitempty"`
 
 	// MessageCandidates holds all commit message candidates for this group
 	MessageCandidates []MessageCandidateV1 `json:"message_candidates,omitempty"`
@@ -97,8 +105,8 @@ type MessageCandidateV1 struct {
 	// ID is the unique identifier (UUID)
 	ID string `json:"id"`
 
-	// Title is the first line (subject) of the commit message
-	Title string `json:"title"`
+	// Subject is the first line (subject) of the commit message
+	Subject string `json:"subject"`
 
 	// Body is the rest of the commit message
 	Body string `json:"body"`
@@ -148,6 +156,9 @@ type BlockAssignmentV1 struct {
 
 	// GroupID is the ID of the commit group this block is assigned to
 	GroupID int `json:"group_id"`
+
+	// LineGroupIDs holds per-line group assignments (nil = all lines use GroupID)
+	LineGroupIDs []int `json:"line_group_ids,omitempty"`
 }
 
 // NewCommitReviewDataV1 creates an empty CommitReviewDataV1 with sensible defaults.
@@ -155,6 +166,5 @@ func NewCommitReviewDataV1() CommitReviewDataV1 {
 	return CommitReviewDataV1{
 		Batches:       []BatchV1{},
 		ActiveBatchID: 0,
-		ViewMode:      "file_first",
 	}
 }

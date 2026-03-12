@@ -44,12 +44,6 @@ end:
 	return files, err
 }
 
-func LsFiles(ctx context.Context, repoDir dt.DirPath, args ...string) (files []File, err error) {
-	// TOOD: Implement this when and if we need it
-	panic("Not implemented")
-	return files, err
-}
-
 func LsFilesRaw(ctx context.Context, repoDir dt.DirPath, args []string) (paths []string, err error) {
 	var out string
 

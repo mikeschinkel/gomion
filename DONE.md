@@ -339,12 +339,12 @@ Three-layer architecture for state management:
    - Module/repo scope toggling
 
 3. **`gommod/gomtui/file_intent_tree_model.go`** - Tree view for files
-   - Wraps bubbletree.TreeModel
+   - Wraps teagrid.TreeModel
    - Custom node provider (FileIntentNodeProvider)
    - Renders files with intent indicators
 
 4. **`gommod/gomtui/file_intent_node.go`** - Tree node representation
-   - FileNode wrapping bubbletree.File
+   - FileNode wrapping teagrid.File
    - Intent visualization in tree
 
 5. **`gommod/gomtui/file_content_model.go`** - File content display
@@ -372,7 +372,7 @@ Three-layer architecture for state management:
 11. **`gommod/gomtui/util.go`**, **`gommod/gomtui/const.go`**, **`gommod/gomtui/errors.go`**, **`gommod/gomtui/doterr.go`**
     - Utility functions, constants, error handling
 
-12. **`gommod/bubbletree/` package** - Reusable tree component
+12. **`gommod/teagrid/` package** - Reusable tree component
     - `tree.go` - Core tree model
     - `renderer.go` - Tree rendering logic
     - `options.go` - Configuration options
@@ -458,7 +458,7 @@ $ ./bin/gomion
 1. **State Management:** Keep state in domain layer (gompkg), not UI layer (gomtui)
 2. **Eager vs Lazy:** Eager metadata loading is fast enough and simpler than lazy loading
 3. **Type Safety:** Use dt types end-to-end, only convert to strings at boundaries
-4. **Component Reusability:** bubbletree package is reusable for any tree view
+4. **Component Reusability:** teagrid package is reusable for any tree view
 5. **Debouncing:** Auto-save with debouncing provides good UX without excessive I/O
 
 **Technical Notes:**
@@ -471,13 +471,13 @@ $ ./bin/gomion
 
 ---
 
-## bubbledd Component ✅ COMPLETE
+## teadd Component ✅ COMPLETE
 
 **Completed:** 2026-01-22
 
 **Goal:** Create a general-purpose Bubble Tea dropdown component with intelligent positioning
 
-**Location:** `~/Projects/gomion/gommod/bubbledd/`
+**Location:** `~/Projects/gomion/gommod/teadd/`
 
 **Files Created:**
 
@@ -549,7 +549,7 @@ $ ./bin/gomion
 **Testing Results:**
 
 ```bash
-$ cd ~/Projects/gomion/gommod/bubbledd/demo
+$ cd ~/Projects/gomion/gommod/teadd/demo
 $ go build
 # Success - builds without errors
 
@@ -561,7 +561,7 @@ $ go run main.go
 
 **Architecture Decisions:**
 
-1. **Flat Package Structure:** bubbledd stays in gommod module (no separate go.mod)
+1. **Flat Package Structure:** teadd stays in gommod module (no separate go.mod)
 2. **Example Has Own Module:** example/go.mod for standalone testing
 3. **ClearPath Style:** All production code follows ClearPath (goto end, single return, no else)
 4. **Embedded doterr:** Copy of go-doterr/doterr.go (non-dependency pattern)
@@ -672,7 +672,7 @@ The following tasks were already implemented before this session:
 - State preservation when navigating back
 
 ✅ **CommitTargetModel:**
-- Uses bubbledep.PathViewerModel for dependency tree
+- Uses teadep.PathViewerModel for dependency tree
 - Displays repos and modules from dependency tree
 - Supports drill-down to FileIntentUI
 - Integrated with AppModel as root viewer
@@ -697,7 +697,7 @@ The following tasks were already implemented before this session:
 
 ✅ **Dependency Tree Display:**
 - Shows repos with their modules
-- Visual hierarchy using bubbledep
+- Visual hierarchy using teadep
 - In-flux filtering (only shows modules with changes)
 
 ✅ **Module Selection:**
@@ -941,7 +941,7 @@ func unstageFiles(ctx, repo, files) error
 7. Success alert: "Applied 3 ignore patterns, 1 exclude pattern"
 
 **Modal Integration:**
-- Reused bubblemodal component (already complete from Phase 2.6 Step 0)
+- Reused teamodal component (already complete from Phase 2.6 Step 0)
 - Yes/No confirmation with detailed file list
 - ESC to cancel
 - Tab to switch between buttons
@@ -1013,7 +1013,7 @@ func (m FileIntentModel) removeNode(node)
 **Implementation Steps Completed:**
 
 ✅ **Step 1: Create Apply Logic** - `gompkg/apply_ignores.go` with full implementation
-✅ **Step 2: Add Confirmation Dialog** - Alt+A keybinding with bubblemodal
+✅ **Step 2: Add Confirmation Dialog** - Alt+A keybinding with teamodal
 ✅ **Step 3: Update Tree After Apply** - Surgical node removal with focus management
 ✅ **Step 4: Update CommitPlan** - `removeAppliedFilesFromPlan()` deletes from Files map
 
@@ -1057,8 +1057,8 @@ $ ./bin/gomion commit
 
 **Architecture Notes:**
 
-**Future: Move to bubbletree Library**
-- Surgical node removal should be first-class bubbletree feature
+**Future: Move to teagrid Library**
+- Surgical node removal should be first-class teagrid feature
 - `tree.RemoveNodes(predicate)` with automatic focus management
 - Makes tree component more generally useful
 
@@ -1107,7 +1107,7 @@ $ ./bin/gomion commit
 
 **Files Created:**
 
-1. **`gommod/bubbleutils/` package** - Reusable key registry and rendering
+1. **`gommod/teautils/` package** - Reusable key registry and rendering
    - `doterr.go` - Embedded error handling
    - `errors.go` - Sentinel errors (ErrEmptyKeyID, ErrKeyNotFound, etc.)
    - `key_identifier.go` - Validated dotted identifier type (e.g., "app.help", "file-intent.commit")
@@ -1136,18 +1136,18 @@ type KeyMeta struct {
 ```go
 type UIViewer interface {
     // ... existing methods ...
-    GetKeyBindings() []bubbleutils.KeyMeta  // View-specific key bindings
+    GetKeyBindings() []teautils.KeyMeta  // View-specific key bindings
 }
 ```
 
 2. **`gommod/gomtui/app_model.go`** - Integrated KeyRegistry
-   - Added `keyRegistry *bubbleutils.KeyRegistry` field
+   - Added `keyRegistry *teautils.KeyRegistry` field
    - Added `showHelp bool` field (replaced old help system)
    - Removed `help help.Model` field
    - Added `registerAppKeysFirst()` - High-priority app keys (Help)
    - Added `registerAppKeysLast()` - Low-priority app keys (ForceQuit, Refresh)
    - Added `registerViewKeys()` - Merges app + view keys in correct order
-   - Added `renderHelpOverlay()` - ANSI-safe overlay using bubblemodal pattern
+   - Added `renderHelpOverlay()` - ANSI-safe overlay using teamodal pattern
    - ESC handler to close help overlay
    - Status bar rendering with leading space (starts at column 2)
 
@@ -1216,7 +1216,7 @@ type UIViewer interface {
 - Keys automatically update when drilling down/up
 
 ✅ **ANSI-Safe Rendering:**
-- Uses `bubblemodal.OverlayModal()` pattern
+- Uses `teamodal.OverlayModal()` pattern
 - No manual string slicing (avoids ANSI corruption)
 - Uses `ansi.Truncate()` and `ansi.TruncateLeft()` internally
 - Proper handling of styled text with color codes
@@ -1233,7 +1233,7 @@ type UIViewer interface {
    - **Views** define key bindings (standard `key.Binding`)
    - **AppModel** controls presentation (StatusBar vs HelpModal)
    - **KeyRegistry** maps keys to display contexts
-   - **bubbleutils** provides rendering utilities
+   - **teautils** provides rendering utilities
 
 3. **Order Management:**
    - `registerAppKeysFirst()` - Help (shown before view keys)
@@ -1356,12 +1356,12 @@ $ ./bin/gomion commit
 1. **View-Owned Keys:** Each UIViewer defines its own keyboard shortcuts
 2. **Registry Pattern:** Centralized registry for presentation control
 3. **Order Preservation:** Using `dtx.OrderedMap` to maintain key order
-4. **ANSI-Safe Overlays:** Using bubblemodal patterns for safe string composition
+4. **ANSI-Safe Overlays:** Using teamodal patterns for safe string composition
 5. **Separation of Presentation:** Views define bindings, app controls display
 
 **Future Enhancements:**
 
-- Extract `bubbleutils` as standalone `go-bubbleutils` package
+- Extract `teautils` as standalone `go-teautils` package
 - Add search/filter to help overlay for large key lists
 - Add keyboard shortcuts quick reference card
 - Support for key chord bindings
@@ -1550,11 +1550,11 @@ $ ./bin/gomion commit
 
 ---
 
-## bubblemodal List Modal ✅ COMPLETE
+## teamodal List Modal ✅ COMPLETE
 
 **Completed:** 2026-02-07
 
-**Goal:** Create a generic list modal component in `bubblemodal` for selecting from a list of items, to be used for Commit Alternative (Take) Management & Switching.
+**Goal:** Create a generic list modal component in `teamodal` for selecting from a list of items, to be used for Commit Alternative (Take) Management & Switching.
 
 **Note:** Originally planned as Phase 6.2 "Generic Confirmation Modal" but evolved into a more capable List Modal component. The naming of "Takes" has been changed to "Commit Alternatives."
 
@@ -1730,7 +1730,7 @@ func (m BatchAssignmentModel) CurrentBreadcrumb() string {
 **Goal:** Allow users to switch between, rename, and delete commit batches via modal UI.
 
 **Implementation:**
-- Uses `bubblemodal.ListModel[BatchListItem]` component
+- Uses `teamodal.ListModel[BatchListItem]` component
 - `Alt+a` opens batch selector modal
 
 **Modal Features:**
@@ -1864,13 +1864,13 @@ func (m BatchAssignmentModel) deleteBatch(batchID int) (BatchAssignmentModel, te
 **Goal:** Show confirmation when exiting with divergent file assignments.
 
 **Implementation:**
-- Uses `bubblemodal.ChoiceModel` for multi-option confirmation
+- Uses `teamodal.ChoiceModel` for multi-option confirmation
 - Options: "Reorg & exit", "Save & exit", "Cancel"
 - Shown when pressing ESC with divergent assignments (files reassigned but not reorganized)
 
 **Files Modified:**
 - `gommod/gomtui/batch_assignment_model.go` - Modal integration
-- `gommod/bubblemodal/` - ChoiceModel implementation (separate session)
+- `gommod/teamodal/` - ChoiceModel implementation (separate session)
 
 ---
 
@@ -1903,7 +1903,7 @@ Items 1-3 from `PHASE3_PLAN.md` are complete. Item 4 (Commit Blocking Integratio
 3. **"[UNVERIFIED]" Warning Indicator:**
    - Displayed on bottom border of BatchAssignmentUI tree pane
    - Only shows when entered without valid verification
-   - Uses `VerifiedStateSetter` interface to update cached viewer state
+   - Uses `VerifiedStateUpdater` interface to update cached viewer state
 
 4. **"Continue to review" After Verification:**
    - Verification modal shows "[enter] Continue  [esc] Stay" when passed
@@ -1918,7 +1918,7 @@ Items 1-3 from `PHASE3_PLAN.md` are complete. Item 4 (Commit Blocking Integratio
 **Files Modified:**
 - `gommod/gompkg/commit_plan.go` - Added VerificationState field
 - `gommod/gomtui/app_model.go` - Save verification state, handle verifyContinueToReviewMsg
-- `gommod/gomtui/ui_viewer.go` - Added VerifiedStateSetter interface, IsVerified field
+- `gommod/gomtui/ui_viewer.go` - Added VerifiedStateUpdater interface, IsVerified field
 - `gommod/gomtui/batch_assignment_model.go` - isVerified field, SetVerified method
 - `gommod/gomtui/verification_modal.go` - Simplified key handling, styled help text
 - `gommod/gomtui/verification_messages.go` - Added verifyContinueToReviewMsg
@@ -1984,25 +1984,25 @@ Items 1-3 from `PHASE3_PLAN.md` are complete. Item 4 (Commit Blocking Integratio
 
 ---
 
-## bubblestatus Package & Status Bar Retrofit (2026-02-15)
+## teastatus Package & Status Bar Retrofit (2026-02-15)
 
 ### Overview
 
-Created `gommod/bubblestatus/` — a generic, reusable Bubble Tea status bar component with:
+Created `gommod/teastatus/` — a generic, reusable Bubble Tea status bar component with:
 - **Left side**: dynamically visible `[key] label` menu items
 - **Right side**: zero or more text indicators with configurable separators
 
-Retrofitted all three gomion UIs (CommitTarget, FileIntent, BatchAssignment) to use it, replacing the `bubbleutils.RenderStatusBar*` system.
+Retrofitted all three gomion UIs (CommitTarget, FileIntent, BatchAssignment) to use it, replacing the `teautils.RenderStatusBar*` system.
 
-**Key design boundary**: `bubblestatus` is a generic Bubble Tea component with NO knowledge of gomion. All dynamic behavior (which menu items to show, what indicators to display) is the caller's responsibility.
+**Key design boundary**: `teastatus` is a generic Bubble Tea component with NO knowledge of gomion. All dynamic behavior (which menu items to show, what indicators to display) is the caller's responsibility.
 
-### New Package: `gommod/bubblestatus/`
+### New Package: `gommod/teastatus/`
 
-No separate `go.mod` — sub-package of `gommod`, same as `bubbledd`, `bubbledep`, `bubbletree`.
+No separate `go.mod` — sub-package of `gommod`, same as `teadd`, `teadep`, `teagrid`.
 
 **Files created (7)**:
 
-1. **`doterr.go`** — Embedded error handling (copied from `bubbledd/doterr.go`, package name changed)
+1. **`doterr.go`** — Embedded error handling (copied from `teadd/doterr.go`, package name changed)
 2. **`errors.go`** — Sentinel errors: `ErrStatusBar`, `ErrInvalidWidth`
 3. **`types.go`** — Core types:
    - `MenuItem` — key/label/binding for left-side menu items
@@ -2029,8 +2029,8 @@ No separate `go.mod` — sub-package of `gommod`, same as `bubbledd`, `bubbledep
 Added two new methods to the `UIViewer` interface:
 
 ```go
-StatusMenuItems() []bubblestatus.MenuItem
-StatusIndicators() []bubblestatus.StatusIndicator
+StatusMenuItems() []teastatus.MenuItem
+StatusIndicators() []teastatus.StatusIndicator
 ```
 
 **Why separate from `GetKeyBindings()`?**
@@ -2056,12 +2056,12 @@ StatusIndicators() []bubblestatus.StatusIndicator
 
 **File**: `gommod/gomtui/app_model.go`
 
-1. Added `statusBar bubblestatus.Model` field
-2. Initialized in `NewAppModel()`: `statusBar: bubblestatus.New()`
+1. Added `statusBar teastatus.Model` field
+2. Initialized in `NewAppModel()`: `statusBar: teastatus.New()`
 3. Width propagation in `WindowSizeMsg` handler: `m.statusBar = m.statusBar.SetSize(msg.Width)`
 4. Replaced `View()` rendering from:
    ```go
-   statusBar := " " + bubbleutils.RenderStatusBarDefault(m.keyRegistry.ForStatusBar())
+   statusBar := " " + teautils.RenderStatusBarDefault(m.keyRegistry.ForStatusBar())
    ```
    to:
    ```go
@@ -2074,7 +2074,7 @@ StatusIndicators() []bubblestatus.StatusIndicator
 
 ### Deprecations
 
-**File**: `gommod/bubbleutils/render_statusbar.go`
+**File**: `gommod/teautils/render_statusbar.go`
 
 Added `// Deprecated:` comments to:
 - `StatusBarStyle` type
@@ -2086,7 +2086,7 @@ These are NOT deleted yet — they remain for backward compatibility until all r
 
 ### What Was NOT Changed
 
-- **Help visor system** — `KeyRegistry`, `GetKeyBindings()`, `bubbleutils.RenderHelpVisor*` all remain unchanged
+- **Help visor system** — `KeyRegistry`, `GetKeyBindings()`, `teautils.RenderHelpVisor*` all remain unchanged
 - **Key bindings** — all existing keymaps untouched
 - **Help overlay positioning** — lines 630-658 of `app_model.go` unchanged
 
@@ -2095,7 +2095,7 @@ These are NOT deleted yet — they remain for backward compatibility until all r
 - **lipgloss v1.1.0**: `NoColor` is a type (`NoColor{}`), not a value. Must use type assertion: `_, isNoColor := style.GetForeground().(lipgloss.NoColor)`
 - **ANSI-aware width**: All width calculations use `ansi.StringWidth()`, never `len()`
 - **Immutable struct pattern**: All Model methods return updated Model copies
-- **No border**: `bubblestatus.Model` does not add its own border — parent decides
+- **No border**: `teastatus.Model` does not add its own border — parent decides
 
 ---
 

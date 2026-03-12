@@ -2,11 +2,12 @@ package gomtui
 
 import (
 	"fmt"
+	"image/color"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/mikeschinkel/go-dt"
 )
 
@@ -18,7 +19,7 @@ type DiffPaneModel struct {
 
 	// Gutter state
 	gutterChars  []rune           // '1', '2', 'c', or ' ' per line
-	gutterColors []lipgloss.Color // Color per line
+	gutterColors []color.Color // Color per line
 
 	// Selection state
 	cursorLine     int
@@ -35,14 +36,14 @@ type DiffPaneModel struct {
 func NewDiffPaneModel(width, height int) DiffPaneModel {
 	var vp viewport.Model
 
-	vp = viewport.New(width, height)
+	vp = viewport.New(viewport.WithWidth(width), viewport.WithHeight(height))
 
 	return DiffPaneModel{
 		viewport:       vp,
 		lines:          []string{},
 		rawLines:       []string{},
 		gutterChars:    []rune{},
-		gutterColors:   []lipgloss.Color{},
+		gutterColors:   []color.Color{},
 		cursorLine:     0,
 		selectionStart: -1,
 		selectionEnd:   -1,
@@ -68,7 +69,7 @@ func (m DiffPaneModel) SetContent(content string, filename dt.RelFilepath) DiffP
 
 	m.lines = lines
 	m.gutterChars = make([]rune, len(m.lines))
-	m.gutterColors = make([]lipgloss.Color, len(m.lines))
+	m.gutterColors = make([]color.Color, len(m.lines))
 
 	for i := range m.gutterChars {
 		m.gutterChars[i] = ' '
@@ -84,7 +85,7 @@ func (m DiffPaneModel) SetContent(content string, filename dt.RelFilepath) DiffP
 }
 
 // SetGutter updates gutter indicators for all lines
-func (m DiffPaneModel) SetGutter(chars []rune, colors []lipgloss.Color) DiffPaneModel {
+func (m DiffPaneModel) SetGutter(chars []rune, colors []color.Color) DiffPaneModel {
 	if len(chars) == len(m.lines) && len(colors) == len(m.lines) {
 		m.gutterChars = chars
 		m.gutterColors = colors
@@ -249,7 +250,7 @@ done:
 }
 
 // RawLines returns the raw line content without syntax highlighting
-// This is used by SplitDiffPaneModel for horizontal scrolling calculations
+// This is used by teadiffview.SplitDiffModel for horizontal scrolling calculations
 func (m DiffPaneModel) RawLines() []string {
 	return m.rawLines
 }
@@ -285,16 +286,16 @@ func (m DiffPaneModel) Update(msg tea.Msg) (DiffPaneModel, tea.Cmd) {
 }
 
 // View renders the diff pane
-func (m DiffPaneModel) View() string {
-	return m.viewport.View()
+func (m DiffPaneModel) View() tea.View {
+	return tea.NewView(m.viewport.View())
 }
 
 // SetSize updates the model dimensions
 func (m DiffPaneModel) SetSize(width, height int) DiffPaneModel {
 	m.width = width
 	m.height = height
-	m.viewport.Width = width
-	m.viewport.Height = height
+	m.viewport.SetWidth(width)
+	m.viewport.SetHeight(height)
 	m = m.updateViewport()
 
 	return m
@@ -328,7 +329,7 @@ func (m DiffPaneModel) updateViewport() DiffPaneModel {
 func (m DiffPaneModel) renderLine(lineNum int, selected bool, isCursor bool) (result string) {
 	const gutterWidth = 2 // Gutter char + space
 	var gutterChar rune
-	var gutterColor lipgloss.Color
+	var gutterColor color.Color
 	var gutterStyle lipgloss.Style
 	var gutter string
 	var code string
@@ -381,12 +382,12 @@ end:
 
 // YOffset returns the current viewport scroll position
 func (m DiffPaneModel) YOffset() int {
-	return m.viewport.YOffset
+	return m.viewport.YOffset()
 }
 
 // SetYOffset sets the viewport scroll position
 func (m DiffPaneModel) SetYOffset(yOffset int) DiffPaneModel {
-	m.viewport.YOffset = yOffset
+	m.viewport.SetYOffset(yOffset)
 
 	return m
 }
@@ -396,17 +397,17 @@ func (m DiffPaneModel) ensureCursorVisible() DiffPaneModel {
 	var viewportTop int
 	var viewportBottom int
 
-	viewportTop = m.viewport.YOffset
-	viewportBottom = m.viewport.YOffset + m.viewport.Height - 1
+	viewportTop = m.viewport.YOffset()
+	viewportBottom = m.viewport.YOffset() + m.viewport.Height() - 1
 
 	// Cursor above visible area - scroll up
 	if m.cursorLine < viewportTop {
-		m.viewport.YOffset = m.cursorLine
+		m.viewport.SetYOffset(m.cursorLine)
 	}
 
 	// Cursor below visible area - scroll down
 	if m.cursorLine > viewportBottom {
-		m.viewport.YOffset = m.cursorLine - m.viewport.Height + 1
+		m.viewport.SetYOffset(m.cursorLine - m.viewport.Height() + 1)
 	}
 
 	return m

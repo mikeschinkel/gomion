@@ -55,12 +55,17 @@ func (m *ModuleExt) chkSetGraph(funcName string) {
 // A module is in-flux if:
 // - Has in-flux dependencies (pseudo-versions, local replaces)
 // - Working tree is dirty (untracked/staged/unstaged files)
+// - Has untagged commits (commits since latest semver tag)
 // - Has replace directives in go.mod
-// - Not tagged or tagged but not pushed (handled separately in engine)
 func (m *ModuleExt) IsInFlux(ctx context.Context) (inFlux bool, reason string, err error) {
 	var status goutils.Status
-	var isDirty bool
 	var repo *gitutils.Repo
+	var modRelPath dt.PathSegments
+	var excludePaths []dt.PathSegments
+	var counts gitutils.StatusCounts
+	var baselineTag string
+	var commits []gitutils.CommitLogEntry
+	var paths []string
 
 	// Check dependency status via goutils
 	status = m.Module.AnalyzeStatus()
@@ -70,43 +75,59 @@ func (m *ModuleExt) IsInFlux(ctx context.Context) (inFlux bool, reason string, e
 		goto end
 	}
 
-	// Check git dirty state for this specific module (excluding submodules)
-	repo, err = gitutils.OpenRepo(m.Repo().DirPath)
+	// Open git repo — if not a git repo, skip git-related checks
+	repo, err = gitutils.OpenRepo(ctx, m.Repo().DirPath)
 	if err != nil {
-		// If not a git repo, skip this check
 		err = nil
-	} else {
-		var modRelPath dt.PathSegments
-		var excludePaths []dt.PathSegments
-		var counts gitutils.StatusCounts
-
-		// Get module path relative to repo
-		modRelPath, err = m.Dir().Rel(m.Repo().DirPath)
-		if err != nil {
-			// Can't determine relative path - fall back to whole repo check
-			isDirty, err = repo.IsDirty()
-			if err != nil {
-				goto end
-			}
-		} else {
-			// Get list of submodules to exclude
-			excludePaths = m.getSubmodulePathsToExclude()
-
-			// Check status for this module only, excluding submodules
-			counts, err = repo.StatusCountsInPathExcluding(modRelPath, excludePaths)
-			if err != nil {
-				goto end
-			}
-			isDirty = counts.Staged > 0 || counts.Unstaged > 0 || counts.Untracked > 0
-		}
-
-		if isDirty {
-			inFlux = true
-			reason = "dirty working tree"
-			goto end
-		}
+		goto checkReplace
 	}
 
+	// Get module path relative to repo
+	modRelPath, err = m.Dir().Rel(m.Repo().DirPath)
+	if err != nil {
+		goto end
+	}
+
+	// Get list of submodules to exclude
+	excludePaths = m.getSubmodulePathsToExclude()
+
+	// Check dirty state for this module only, excluding submodules
+	counts, err = repo.StatusCounts(ctx, &gitutils.StatusArgs{
+		Path:         modRelPath,
+		ExcludePaths: excludePaths,
+	})
+	if err != nil {
+		goto end
+	}
+	if counts.Staged > 0 || counts.Unstaged > 0 || counts.Untracked > 0 {
+		inFlux = true
+		reason = "dirty working tree"
+		goto end
+	}
+
+	// Check for untagged commits (commits since latest semver tag)
+	baselineTag, err = repo.FindBaselineTag(ctx, modRelPath)
+	if err != nil {
+		// No tag found — module has never been tagged, all commits are untagged
+		err = nil
+		inFlux = true
+		reason = "has no semver tags"
+		goto end
+	}
+	if string(modRelPath) != "" {
+		paths = []string{string(modRelPath)}
+	}
+	commits, err = repo.CommitsSinceTag(ctx, baselineTag, paths)
+	if err != nil {
+		err = nil // Not fatal
+	}
+	if len(commits) > 0 {
+		inFlux = true
+		reason = "has untagged commits"
+		goto end
+	}
+
+checkReplace:
 	// Check for replace directives
 	if m.HasReplaceDirectives() {
 		inFlux = true

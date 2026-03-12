@@ -44,7 +44,7 @@ func (c *PlanCmd) Handle() (err error) {
 	var result *gompkg.PlanResult
 
 	// Run the plan command (original graph display)
-	result, err = gompkg.Plan(*planOpts.dir, gompkg.PlanArgs{
+	result, err = gompkg.Plan(c.CmdRunnerArgs.Context, *planOpts.dir, gompkg.PlanArgs{
 		Config: c.Config.(*gompkg.Config),
 		Logger: c.Logger,
 		Writer: c.Writer,

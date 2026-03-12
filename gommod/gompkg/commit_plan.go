@@ -3,11 +3,12 @@ package gompkg
 import (
 	"errors"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-dt/dtx"
-	"github.com/mikeschinkel/gomion/gommod/bubbletree"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 	"github.com/mikeschinkel/gomion/gommod/gomcfg"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 )
@@ -26,16 +27,19 @@ type CommitPlan struct {
 	// Fileset metadata only (no file lists)
 	Filesets []*PlanFileset
 
-	// CommitReview holds commit batch/review data (optional)
-	CommitReview *CommitReview
+	// CommitReviews holds per-module commit batch/review data, keyed by module path
+	CommitReviews map[string]*CommitReview
 
 	// VerificationState holds verification results indexed by module path
 	VerificationState map[string]*gomcfg.VerificationStateV1
+
+	// TaggingState holds per-module tagging annotations indexed by module path
+	TaggingState map[string]*gomcfg.TaggingStateV1
 }
 
 // FileEntry represents a file in the commit plan with its intent and fileset assignment
 type FileEntry struct {
-	File    *bubbletree.File
+	File    *teatree.File
 	Intent  gomion.FileIntent
 	Fileset *PlanFileset // Which fileset this belongs to
 }
@@ -60,9 +64,9 @@ func (cp *CommitPlan) HasFiles() bool {
 	return len(cp.Files) > 0
 }
 
-// GetFile returns a bubbletree.File for the specified dt.RelFilepath and a bool
+// GetFile returns a teatree.File for the specified dt.RelFilepath and a bool
 // set to true indicating found.
-func (cp *CommitPlan) GetFile(fp dt.RelFilepath) (f *bubbletree.File, found bool) {
+func (cp *CommitPlan) GetFile(fp dt.RelFilepath) (f *teatree.File, found bool) {
 	if entry, ok := cp.Files[fp]; ok {
 		return entry.File, true
 	}
@@ -75,8 +79,8 @@ func (cp *CommitPlan) HasFile(fp dt.RelFilepath) bool {
 	return found
 }
 
-// SetFile sets a bubbletree.File in the commit plan
-func (cp *CommitPlan) SetFile(f *bubbletree.File) {
+// SetFile sets a teatree.File in the commit plan
+func (cp *CommitPlan) SetFile(f *teatree.File) {
 	if entry, ok := cp.Files[f.Path]; ok {
 		entry.File = f
 	} else {
@@ -96,9 +100,9 @@ func (cp *CommitPlan) ModulePaths() (paths []dt.RelDirPath) {
 	return paths
 }
 
-// Files returns a slice of bubbletree.File for each file in the CommitPlan
-func (cp *CommitPlan) FilesSlice() []*bubbletree.File {
-	files := make([]*bubbletree.File, 0, len(cp.Files))
+// FilesSlice returns a slice of teatree.File for each file in the CommitPlan
+func (cp *CommitPlan) FilesSlice() []*teatree.File {
+	files := make([]*teatree.File, 0, len(cp.Files))
 	for _, entry := range cp.Files {
 		files = append(files, entry.File)
 	}
@@ -129,6 +133,22 @@ var ErrModuleNotInRepo = errors.New("module is not in repo")
 
 func (cp *CommitPlan) NumFiles() int {
 	return len(cp.Files)
+}
+
+// GetCommitReview returns the CommitReview for a specific module, or nil if none exists.
+func (cp *CommitPlan) GetCommitReview(modulePath dt.RelDirPath) *CommitReview {
+	if cp.CommitReviews == nil {
+		return nil
+	}
+	return cp.CommitReviews[string(modulePath)]
+}
+
+// SetCommitReview stores a CommitReview for a specific module.
+func (cp *CommitPlan) SetCommitReview(modulePath dt.RelDirPath, review *CommitReview) {
+	if cp.CommitReviews == nil {
+		cp.CommitReviews = make(map[string]*CommitReview)
+	}
+	cp.CommitReviews[string(modulePath)] = review
 }
 
 // GetFileIntent gets intent for repo-level file
@@ -196,7 +216,7 @@ func ParsePlanIntents(cfg []gomcfg.PlanIntentV1, fileset *PlanFileset) (entries 
 		}
 		for _, fp := range intent.Files {
 			relFp := dt.RelFilepath(fp)
-			file := bubbletree.NewFile(relFp, nil).
+			file := teatree.NewFile(relFp, nil).
 				WithData(NewFileData(intent.Statuses[fp]))
 			entries[relFp] = &FileEntry{
 				File:    file,
@@ -251,19 +271,42 @@ func ParseCommitPlan(cfg gomcfg.CommitPlanV1) (plan *CommitPlan, err error) {
 	if plan.CommitScope == gomion.ModuleScope {
 		// Ensure that module path is a valid module path given modules in plan.Modules
 		plan.ModulePath, err = plan.ParseModulePath(cfg.ModulePath)
+		if err != nil && errors.Is(err, ErrModuleNotInRepo) {
+			// Module has no files (clean work tree) — create empty fileset
+			plan.ModulePath = dt.RelDirPath(cfg.ModulePath)
+			fs := NewPlanFileset(plan, plan.ModulePath)
+			plan.Filesets = append(plan.Filesets, fs)
+			err = nil
+		}
 		errs = AppendErr(errs, err)
 	}
 	err = CombineErrs(errs)
 
-	// Parse CommitReview if present
-	if cfg.CommitReview != nil {
-		plan.CommitReview, err = ParseCommitReview(cfg.CommitReview, plan.RepoRoot, plan.ModulePath)
-		errs = AppendErr(errs, err)
+	// Parse CommitReviews (per-module)
+	plan.CommitReviews = make(map[string]*CommitReview)
+	for _, cfgReview := range cfg.CommitReviews {
+		modPath := dt.RelDirPath(cfgReview.ModulePath)
+		review, parseErr := ParseCommitReview(&cfgReview, plan.RepoRoot, modPath)
+		if parseErr != nil {
+			errs = append(errs, parseErr)
+			continue
+		}
+		_, pruneErr := review.PruneStaleFiles(plan.Files)
+		if pruneErr != nil {
+			errs = append(errs, pruneErr)
+			continue
+		}
+		plan.CommitReviews[string(modPath)] = review
 	}
 
 	// Preserve verification state from config
 	if cfg.VerificationState != nil {
 		plan.VerificationState = cfg.VerificationState
+	}
+
+	// Preserve tagging state from config
+	if cfg.TaggingState != nil {
+		plan.TaggingState = cfg.TaggingState
 	}
 
 	// Load file metadata
@@ -399,14 +442,31 @@ func (cp *CommitPlan) ToConfigV1() *gomcfg.CommitPlanV1 {
 		Filesets:    cfgFilesets,
 	}
 
-	// Include CommitReview if present
-	if cp.CommitReview != nil {
-		cfg.CommitReview = cp.CommitReview.ToConfigV1()
+	// Include CommitReviews if present
+	if len(cp.CommitReviews) > 0 {
+		cfg.CommitReviews = make([]gomcfg.CommitReviewDataV1, 0, len(cp.CommitReviews))
+		// Sort keys for deterministic order
+		keys := make([]string, 0, len(cp.CommitReviews))
+		for k := range cp.CommitReviews {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			review := cp.CommitReviews[k]
+			cfgReview := review.ToConfigV1()
+			cfgReview.ModulePath = k
+			cfg.CommitReviews = append(cfg.CommitReviews, *cfgReview)
+		}
 	}
 
 	// Include VerificationState if present
 	if cp.VerificationState != nil {
 		cfg.VerificationState = cp.VerificationState
+	}
+
+	// Include TaggingState if present
+	if cp.TaggingState != nil {
+		cfg.TaggingState = cp.TaggingState
 	}
 
 	return cfg

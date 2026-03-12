@@ -1,6 +1,6 @@
 package gomtui
 
-import "github.com/charmbracelet/bubbles/key"
+import "charm.land/bubbles/v2/key"
 
 // BatchAssignmentKeyMap defines the key bindings for the BatchAssignment view
 type BatchAssignmentKeyMap struct {
@@ -16,15 +16,19 @@ type BatchAssignmentKeyMap struct {
 	NewGroup    key.Binding // n - create new commit group
 
 	// Commit message editing (when CommitGroup selected)
-	EditMessage   key.Binding // e - edit commit message
-	SelectMessage key.Binding // m - open message selector modal
-	Commit        key.Binding // c - execute commit
+	EditMessage     key.Binding // e - edit commit message
+	SelectMessage   key.Binding // m - open message selector modal
+	GenerateMessage key.Binding // g - generate commit message via AI
+	Commit          key.Binding // c - execute commit
+	CopyMessages    key.Binding // ctrl+c - copy all messages to clipboard
+	PasteMessage    key.Binding // ctrl+v - paste message from clipboard
 
 	// Tree pane navigation (when tree focused)
 	TreeUp       key.Binding // ↑ - move up in tree
 	TreeDown     key.Binding // ↓ - move down in tree
 	TreeExpand   key.Binding // → or enter - expand node
 	TreeCollapse key.Binding // ← - collapse node
+	ResetTree    key.Binding // alt+r - reset tree expansion to smart defaults
 
 	// Code pane navigation and selection (when code focused)
 	CodeUp         key.Binding // ↑ - move cursor up
@@ -82,7 +86,7 @@ func DefaultBatchAssignmentKeyMap() BatchAssignmentKeyMap {
 			key.WithHelp("tab", "cycle focus"),
 		),
 		ToggleLayout: key.NewBinding(
-			key.WithKeys("l"),
+			key.WithKeys("l", "L"),
 			key.WithHelp("l", "toggle layout"),
 		),
 
@@ -96,26 +100,38 @@ func DefaultBatchAssignmentKeyMap() BatchAssignmentKeyMap {
 			key.WithHelp("r", "reorganize"),
 		),
 		SwitchBatch: key.NewBinding(
-			key.WithKeys("b"),
+			key.WithKeys("b", "B"),
 			key.WithHelp("b", "switch batch"),
 		),
 		NewGroup: key.NewBinding(
-			key.WithKeys("n"),
+			key.WithKeys("n", "N"),
 			key.WithHelp("n", "new group"),
 		),
 
 		// Commit message editing (when CommitGroup selected)
 		EditMessage: key.NewBinding(
-			key.WithKeys("e"),
+			key.WithKeys("e", "E"),
 			key.WithHelp("e", "edit message"),
 		),
 		SelectMessage: key.NewBinding(
-			key.WithKeys("m"),
+			key.WithKeys("m", "M"),
 			key.WithHelp("m", "messages"),
 		),
+		GenerateMessage: key.NewBinding(
+			key.WithKeys("g"),
+			key.WithHelp("g", "gen msg"),
+		),
 		Commit: key.NewBinding(
-			key.WithKeys("c"),
+			key.WithKeys("c", "C"),
 			key.WithHelp("c", "commit"),
+		),
+		CopyMessages: key.NewBinding(
+			key.WithKeys("ctrl+c"),
+			key.WithHelp("ctrl+c", "copy all messages"),
+		),
+		PasteMessage: key.NewBinding(
+			key.WithKeys("ctrl+v"),
+			key.WithHelp("ctrl+v", "paste message"),
 		),
 
 		// Tree pane navigation
@@ -134,6 +150,10 @@ func DefaultBatchAssignmentKeyMap() BatchAssignmentKeyMap {
 		TreeCollapse: key.NewBinding(
 			key.WithKeys("left", "h"),
 			key.WithHelp("←/h", "collapse"),
+		),
+		ResetTree: key.NewBinding(
+			key.WithKeys("alt+r"),
+			key.WithHelp("alt+r", "reset tree"),
 		),
 
 		// Code pane navigation and selection

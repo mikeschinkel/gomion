@@ -1,26 +1,27 @@
 package gomtui
 
 import (
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
+	"github.com/mikeschinkel/go-tealeaves/teacrumbs"
 )
 
-// ViewStack manages a stack of UIViewer instances for drill-down navigation
+// ViewStack manages a stack of StackViewer instances for drill-down navigation.
 type ViewStack struct {
-	stack       []UIViewer
-	breadcrumbs []Breadcrumb
+	stack []StackViewer
+	model teacrumbs.BreadcrumbsModel // Holds styles/separator/position
 }
 
-// NewViewStack creates a new view stack with an initial view
-func NewViewStack(initial UIViewer, breadcrumb Breadcrumb) (vs *ViewStack) {
+// NewViewStack creates a new view stack with an initial view and breadcrumb styles.
+func NewViewStack(initial StackViewer, styles teacrumbs.Styles) (vs *ViewStack) {
 	vs = &ViewStack{
-		stack:       []UIViewer{initial},
-		breadcrumbs: []Breadcrumb{breadcrumb},
+		stack: []StackViewer{initial},
+		model: teacrumbs.NewBreadcrumbsModel().WithStyles(styles),
 	}
 	return vs
 }
 
 // Current returns the currently active view
-func (vs *ViewStack) Current() UIViewer {
+func (vs *ViewStack) Current() StackViewer {
 	if len(vs.stack) == 0 {
 		return nil
 	}
@@ -37,8 +38,9 @@ func (vs *ViewStack) CanDrillUp() bool {
 	return len(vs.stack) > 1
 }
 
-// Push adds a new view to the stack and calls lifecycle methods
-func (vs *ViewStack) Push(viewer UIViewer, breadcrumb Breadcrumb) (cmd tea.Cmd, err error) {
+// Push adds a new view to the stack and calls lifecycle methods.
+// The view's Breadcrumb() method provides the crumb at render time.
+func (vs *ViewStack) Push(viewer StackViewer) (cmd tea.Cmd, err error) {
 	var exitCmd tea.Cmd
 	var enterCmd tea.Cmd
 
@@ -52,7 +54,6 @@ func (vs *ViewStack) Push(viewer UIViewer, breadcrumb Breadcrumb) (cmd tea.Cmd, 
 
 	// Push new view
 	vs.stack = append(vs.stack, viewer)
-	vs.breadcrumbs = append(vs.breadcrumbs, breadcrumb)
 
 	// Call OnEnter on new view
 	enterCmd = viewer.OnEnter()
@@ -79,7 +80,6 @@ func (vs *ViewStack) Pop() (cmd tea.Cmd, err error) {
 
 	// Pop view
 	vs.stack = vs.stack[:len(vs.stack)-1]
-	vs.breadcrumbs = vs.breadcrumbs[:len(vs.breadcrumbs)-1]
 
 	// Call OnEnter on now-current view
 	enterCmd = vs.Current().OnEnter()
@@ -91,34 +91,34 @@ end:
 	return cmd, err
 }
 
+// PopTo pops views until the stack reaches the given depth.
+// Calls OnExit/OnEnter lifecycle methods for each transition.
+func (vs *ViewStack) PopTo(depth int) (tea.Cmd, error) {
+	var cmds []tea.Cmd
+	for vs.Depth() > depth+1 && vs.CanDrillUp() {
+		cmd, err := vs.Pop()
+		if err != nil {
+			return tea.Batch(cmds...), err
+		}
+		cmds = append(cmds, cmd)
+	}
+	return tea.Batch(cmds...), nil
+}
+
 // UpdateCurrent replaces the current view with an updated version
 // Used to persist state changes from BubbleTea Update() calls
-func (vs *ViewStack) UpdateCurrent(updated UIViewer) {
+func (vs *ViewStack) UpdateCurrent(updated StackViewer) {
 	if len(vs.stack) == 0 {
 		return
 	}
 	vs.stack[len(vs.stack)-1] = updated
 }
 
-// Breadcrumbs returns the breadcrumb trail for display.
-// For views that implement DynamicBreadcrumb, the current breadcrumb text
-// is dynamically updated from the view.
-func (vs *ViewStack) Breadcrumbs() []Breadcrumb {
-	var result []Breadcrumb
-	var dynamicView DynamicBreadcrumb
-	var ok bool
-
-	result = make([]Breadcrumb, len(vs.breadcrumbs))
-	copy(result, vs.breadcrumbs)
-
-	// Check if any views implement DynamicBreadcrumb and update their text
+// BreadcrumbsView collects breadcrumbs from all views and renders them.
+func (vs *ViewStack) BreadcrumbsView(width int) tea.View {
+	crumbs := make([]teacrumbs.Crumb, len(vs.stack))
 	for i, view := range vs.stack {
-		dynamicView, ok = view.(DynamicBreadcrumb)
-		if !ok {
-			continue
-		}
-		result[i].Text = dynamicView.CurrentBreadcrumb()
+		crumbs[i] = view.Breadcrumb()
 	}
-
-	return result
+	return vs.model.SetCrumbs(crumbs).SetSize(width).SetPosition(0, 0).View()
 }
