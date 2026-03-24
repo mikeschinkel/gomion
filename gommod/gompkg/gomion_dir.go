@@ -1,6 +1,7 @@
 package gompkg
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/mikeschinkel/go-cfgstore"
@@ -32,7 +33,7 @@ type InitGomionDirectoryArgs struct {
 
 // InitGomionDirectory initializes the .gomion/ directory structure
 // Creates necessary subdirectories and configures git
-func InitGomionDirectory(args InitGomionDirectoryArgs) (err error) {
+func InitGomionDirectory(ctx context.Context, args InitGomionDirectoryArgs) (err error) {
 	var gomionDir dt.DirPath
 	var files []dt.RelFilepath
 	var needsArchive bool
@@ -106,7 +107,7 @@ func InitGomionDirectory(args InitGomionDirectoryArgs) (err error) {
 
 	// Commit the .gomion/ structure if requested
 	if args.CommitChanges {
-		err = commitGomionStructure(args.ModuleDir, gomionDir)
+		err = commitGomionStructure(ctx, args.ModuleDir, gomionDir)
 	}
 
 end:
@@ -114,7 +115,7 @@ end:
 }
 
 // commitGomionStructure stages and commits the .gomion/ directory structure
-func commitGomionStructure(moduleDir, gomionDir dt.DirPath) (err error) {
+func commitGomionStructure(ctx context.Context, moduleDir, gomionDir dt.DirPath) (err error) {
 	var repo *gitutils.Repo
 	var hasChanges bool
 	var gomionRelPath dt.RelFilepath
@@ -124,13 +125,13 @@ func commitGomionStructure(moduleDir, gomionDir dt.DirPath) (err error) {
 	var pathStrings []string
 
 	// OpenRepo repo
-	repo, err = gitutils.OpenRepo(moduleDir)
+	repo, err = gitutils.OpenRepo(ctx, moduleDir)
 	if err != nil {
 		goto end
 	}
 
 	// Check if there are any changes to commit
-	hasChanges, err = repo.IsDirty()
+	hasChanges, err = repo.IsDirty(ctx)
 	if err != nil {
 		goto end
 	}

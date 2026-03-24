@@ -32,9 +32,10 @@ func (k BatchAssignmentNodeKind) String() string {
 
 // BatchAssignmentNodeData is the payload for tree nodes in batch assignment UI
 type BatchAssignmentNodeData struct {
-	Kind            BatchAssignmentNodeKind
-	FilePath        dt.RelFilepath
-	GroupID         int
-	GroupName       string
-	DivergentGroups []int // Groups this file has assignments to (other than tree parent)
+	Kind              BatchAssignmentNodeKind
+	FilePath          dt.RelFilepath
+	GroupID           int
+	GroupName         string
+	DivergentGroups   []int // Groups this file has assignments to (other than tree parent)
+	AssignmentVersion int   // FileAssignment.Version at tree build time
 }

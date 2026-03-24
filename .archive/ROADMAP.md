@@ -795,6 +795,403 @@ gomion commitmsg [--repo <dir>] [--format json|text] [--output <file>]
 
 ---
 
+### gopls Integration
+
+**Status:** 🔴 Not Started
+**Priority:** High
+**Related Commands:** `gomion verify`, TUI verify view
+
+**Description:**
+
+Integrate gopls as an additional verification tool alongside `go vet` and `golangci-lint`. gopls provides 236+ analyzers including type-level analysis, modern Go idiom checks, and workspace-aware diagnostics that complement the existing toolchain.
+
+**Tool Execution Strategy:**
+
+Use `go run golang.org/x/tools/gopls@<version>` by default (same pattern as golangci-lint). No installation required. Version configurable in Gomion config.
+
+```json
+{
+  "tools": [
+    {
+      "name": "gopls",
+      "version": "latest",
+      "local": false
+    }
+  ]
+}
+```
+
+When `local` is `true`, Gomion uses the locally installed `gopls` binary instead of `go run`.
+
+**Planned Capabilities:**
+
+1. **Verify Integration** — Run `gopls check` as part of `gomion verify`, if gopls is available or configured. Gracefully degrade if not present.
+2. **Workspace Consistency Canary** — `gopls check` failures due to stale `go.work` entries serve as an early warning. Gomion should detect these failures, report which modules are missing/stale, and offer interactive repair (with user approval).
+3. **Code Modernization** — Leverage gopls's modernization analyzers (`rangeint`, `minmax`, `slicescontains`, `stringscut`, `mapsloop`, `testingcontext`, `newexpr`, etc.) to suggest and apply modern Go idioms across workspace modules. Track modernized files by checksum so modernization can run as a pre-commit prerequisite.
+4. **Analyzer Profiles** — Use `gopls api-json` output to programmatically discover available analyzers and offer curated profiles (e.g., "strict", "moderate", "ClearPath-aligned") via the Go Project Configuration TUI.
+
+**Acceptance Criteria:**
+
+- `gomion verify` runs `gopls check` when configured
+- Graceful fallback when gopls is not available
+- go.work inconsistencies detected and interactive repair offered
+- Modernization tracking by file checksum
+
+---
+
+### Tool Runner Configuration
+
+**Status:** 🔴 Not Started
+**Priority:** High
+
+**Description:**
+
+Provide unified configuration for external tools used by Gomion (`golangci-lint`, `gopls`, and future tools). All tools use `go run <module>@<version>` by default, with an option to use a locally installed binary instead.
+
+```json
+{
+  "tools": [
+    {
+      "name": "golangci-lint",
+      "version": "v2.6.2",
+      "local": false
+    },
+    {
+      "name": "gopls",
+      "version": "latest",
+      "local": false
+    }
+  ]
+}
+```
+
+Note: Tools are stored as an array (not a map) to ensure deterministic ordering in Go's `encoding/json`.
+
+**Key Points:**
+
+- `go run` is the default — zero installation friction, version-pinned, works in CI
+- `"local": true` uses the binary from `$PATH` (for developers who prefer their own install)
+- Version is configurable per-workspace, per-repo, or per-module (config merging)
+- Future: validate that local binary version matches expected version
+
+---
+
+### Go Project Configuration TUI (Flagship Feature)
+
+**Status:** 🔴 Not Started
+**Priority:** High
+
+**Description:**
+
+A unified interactive TUI for managing Go project tooling configuration. This is a **flagship feature** — the kind of tool most likely to get new developers to install Gomion, because it solves a universal pain point that requires no explanation.
+
+The core problem isn't editing YAML — it's *knowing what to put in the YAML*. Which linters exist? What do they do? Which should I choose and why? What's the entire universe of options? Developers shouldn't need to read pages of documentation and cross-reference analyzer lists to configure their tooling. Gomion's Configuration TUI does that thinking for the developer, presenting the full universe of options with descriptions, examples, and curated starting points, then letting them pick and choose interactively.
+
+Configuration is stored in `.gomion/config.json` (or `.gomion.json`) and Gomion generates the corresponding tool config files (`.golangci.yml`, `.gopls.json`, etc.).
+
+**Managed Configurations:**
+
+1. **golangci-lint** (`.golangci.yml`)
+   - Browse the full universe of available linters with descriptions and examples
+   - Understand what each linter catches and why you might want it
+   - Select/deselect linters interactively
+   - Start from curated profiles ("recommended", "strict", "minimal")
+   - Configure linter-specific options
+   - Preview generated `.golangci.yml`
+
+2. **gopls** (`.gopls.json`)
+   - Browse all 236+ analyzers with descriptions, examples, and defaults
+   - Understand which analyzers are on by default and which require opt-in
+   - Enable/disable analyzers interactively
+   - Start from curated profiles
+   - Configure build options, diagnostics settings
+   - Preview generated `.gopls.json`
+
+3. **Pre-commit Pipeline** (see Pre-commit Pipeline section)
+   - Configure which checks run at pre-commit vs pre-push vs CI
+   - Enable/disable: modernization, vuln checks, go generate, formatting
+
+**Curated Profiles:**
+
+- **Minimal** — Only high-confidence, low-noise checks
+- **Recommended** — Balanced set for most projects
+- **Strict** — All stable analyzers enabled
+- **ClearPath** — Analyzers aligned with ClearPath style (no-else, goto-end, etc.)
+
+**Why This Is a Flagship Feature:**
+
+The Configuration TUI doesn't need explaining. Anyone who has struggled with linter configuration immediately understands the value. "If you are explaining, you are losing" — this feature sells itself. Once developers have Gomion for configuration, they naturally discover `gomion verify`, `gomion next`, and everything else.
+
+**Design Notes:**
+
+- ClearPath is an *option*, not a requirement. People should use Gomion regardless of coding style preference.
+- Similarly, linter choices should never be a barrier to Gomion adoption. The TUI empowers developers to choose what works for them.
+- The TUI should educate — show what each linter does, with examples, so developers make informed choices.
+- Generated config files should have a comment header indicating they are managed by Gomion.
+
+---
+
+### ClearPath Linter
+
+**Status:** 🔴 Not Started
+**Priority:** Medium
+
+**Description:**
+
+A custom linter for the ClearPath coding style, available as an *optional* analyzer profile in Gomion. ClearPath is never a requirement for using Gomion — it is offered as a choice for developers who prefer this style.
+
+**ClearPath Rules:**
+
+- `goto end` instead of early returns
+- Named return variables
+- No `else` statements
+- All variables declared before first `goto`
+- No `:=` after first `goto end`
+- Only one `end:` label per function; no `end:` label if no `goto end`
+
+**Implementation Options:**
+
+1. Custom `go/analysis` analyzer (integrates with both gopls and golangci-lint)
+2. Standalone linter invoked by Gomion directly
+3. Combination: analyzer for integration, standalone for richer reporting
+
+**Integration:**
+
+- Available via `gomion verify --clearpath` or as a profile in the Configuration TUI
+- Some gopls analyzers naturally complement ClearPath (e.g., QF1003 "Convert if/else-if chain to tagged switch")
+- ClearPath profile in the Configuration TUI pre-selects aligned analyzers
+
+---
+
+### Pre-commit Pipeline
+
+**Status:** 🔴 Not Started
+**Priority:** Medium
+
+**Description:**
+
+A configurable pipeline of checks that Gomion can run before commits, pushes, or as CI steps. Developers choose which checks apply at which stage via the Configuration TUI or `.gomion/config.json`.
+
+**Available Checks:**
+
+| Check | Pre-commit | Pre-push | CI | Notes |
+|-------|-----------|---------|-----|-------|
+| `go fmt` | default | - | default | Fast, always safe |
+| `go vet` | default | - | default | Fast |
+| `golangci-lint` | optional | default | default | Can be slow on large codebases |
+| `gopls check` | optional | optional | default | Workspace-aware |
+| Modernization | optional | optional | optional | Track by file checksum |
+| Vuln check (cached) | optional | - | - | Offline-safe, uses cached vuln DB |
+| Vuln check (full) | - | optional | default | Hits network, can be slow |
+| `go generate` | optional | optional | optional | Ensure generated code is current |
+| Dep health | optional | optional | default | Are deps tidy? Do they resolve? |
+
+**Modernization Tracking:**
+
+- Run gopls modernization analyzers on changed files
+- Track processed files by content checksum in `.gomion/modernized.json`
+- Only re-process files whose checksum has changed
+- Can be a pre-commit gate: "these files have unapplied modernizations"
+
+**Vulnerability Check Tiering:**
+
+- **Cached** (pre-commit safe): Use locally cached vuln DB, no network calls
+- **Full** (pre-push/CI): Fetch latest vuln DB, comprehensive scan
+- Configurable per-stage in `.gomion/config.json`
+
+**Dependency Health (not upgrades):**
+
+- Verify `go.mod` is tidy
+- Verify dependencies resolve
+- Warn about known issues
+- Note: dependency *upgrades* are deliberately NOT a pre-commit action — they should be an explicit, reviewed operation via `gomion deps upgrade`
+
+---
+
+### go generate Orchestration
+
+**Status:** 🔴 Not Started
+**Priority:** High
+
+**Description:**
+
+Ensure that generated code is up-to-date before commits. Gomion orchestrates `go generate` across workspace modules in dependency order, tracks what has been generated, and can be configured as a pre-commit check.
+
+**Key Features:**
+
+1. **Workspace-wide generation** — Run `go generate ./...` across all workspace modules, respecting dependency order
+2. **Selective generation** — Only run generators for modules with changes
+3. **Pre-commit integration** — Detect stale generated files and warn/block commit
+
+**Opt-out/Opt-in Approaches (Under Consideration):**
+
+Several approaches are being considered for controlling which `//go:generate` directives Gomion manages. The right approach will be informed by user feedback.
+
+- **Option A: Source directive opt-out** — `//gomion:no-generate` comment on a `//go:generate` line tells Gomion to skip that generator. Pros: lives right next to the code it affects; visible to anyone reading the source; serves as passive Gomion virality (people see `//gomion:` and Google it). Cons: adds Gomion-specific comments to source files.
+
+- **Option B: Config-based opt-in** — List managed generators in `.gomion/config.json`. Pros: centralized control. Cons: difficult to keep in sync if a user has multiple `//go:generate` lines and edits them — the config becomes a *second* source of truth that can drift from the actual source files, which is the opposite of "one source of truth."
+
+- **Option C: Hybrid** — Default to managing all generators; use `//gomion:no-generate` to opt out specific ones. Config provides workspace-level overrides.
+
+The source-directive approach (A or C) has an additional benefit: `//gomion:` directives in `.go` files increase discoverability. Developers who encounter them in a project may search for "gomion" and discover the tool.
+
+**Staleness Detection:**
+
+- Hash the inputs to each generator (source files, templates, schemas)
+- Compare against stored hashes in `.gomion/generated.json`
+- Flag files that need regeneration
+
+**Commands:**
+
+```bash
+gomion generate              # Run all generators across workspace
+gomion generate --changed    # Only modules with changes
+gomion generate --check      # Check for stale generated files (no-op, exit code)
+```
+
+---
+
+### go.work Auto-repair
+
+**Status:** 🔴 Not Started
+**Priority:** Medium
+**Related:** gopls Integration, Workspace Management
+
+**Description:**
+
+When `go.work` references modules that don't exist on disk (as discovered by `gopls check` failures or direct validation), Gomion should detect the inconsistency and offer interactive repair.
+
+**Behavior:**
+
+1. Detect stale/missing entries in `go.work`
+2. Present findings to the user with context (when was the module last seen? was it renamed/moved?)
+3. Offer repair options:
+   - Remove stale entries
+   - Update paths (if module was moved)
+   - Add missing entries (if new modules discovered)
+4. Apply changes only with user approval
+5. Run `go work sync` after modifications
+
+**Integration:**
+
+- Part of `gomion verify` — workspace consistency check
+- Part of `gomion workspace discover` — reconcile discovered modules with go.work
+- Triggered automatically when `gopls check` fails due to workspace issues
+
+---
+
+### Dependency Management
+
+**Status:** 🔴 Not Started
+**Priority:** Medium
+
+**Description:**
+
+Workspace-aware dependency management commands. Gomion is an interactive-first tool — it streamlines interactive work and then empowers CI to work with decisions made interactively.
+
+**Commands:**
+
+```bash
+gomion deps check             # Check health: tidy, resolvable, known issues
+gomion deps upgrade           # Interactive upgrade with review
+gomion deps upgrade --direct  # Only direct dependencies
+gomion deps vuln              # Run vulnerability check across workspace
+```
+
+**Dependency Health Reports:**
+
+Background goroutines can collect dependency intelligence so a developer can quickly scan a report before committing, pushing, tagging, or releasing:
+
+- Has any dependency been archived?
+- How far behind are our dependency versions?
+- Are there known vulnerabilities? (similar to vulncheck reports)
+- Are all `go.mod` files tidy and resolvable?
+
+This is not a "periodic check" — it's information gathered on-demand as part of the interactive workflow (verify, pre-commit, pre-push, pre-tag).
+
+**Selective Auto-upgrade (Future):**
+
+While global auto-upgrade of dependencies is risky and should not be a default, there may be cases where a developer wants *specific* dependencies always upgraded (e.g., internal packages under active co-development). This could be configured per-dependency in `.gomion/config.json`. Low priority — documenting as a future option that user feedback will inform.
+
+**Key Principle:**
+
+Dependency upgrades are explicit and reviewed by default. Pre-commit checks verify dependency *health* (are they tidy? do they resolve?), not dependency *currency*. Selective auto-upgrade is an advanced opt-in for specific dependencies, not a global behavior.
+
+---
+
+### Dependency License Compliance
+
+**Status:** 🔴 Not Started
+**Priority:** Medium
+
+**Description:**
+
+Many organizations prohibit dependencies with unapproved licenses (e.g., GPL in a proprietary codebase). Gomion can allow developers to specify allowed (or disallowed) licenses and check all dependencies against that policy.
+
+**Commands:**
+
+```bash
+gomion deps licenses                # List all dependency licenses across workspace
+gomion deps licenses --check        # Check against configured policy, exit non-zero on violation
+gomion deps licenses --unknown      # Show dependencies with undetectable licenses
+```
+
+**Configuration:**
+
+```json
+{
+  "licenses": {
+    "allowed": ["MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC", "MPL-2.0"],
+    "denied": ["GPL-2.0", "GPL-3.0", "AGPL-3.0"],
+    "mode": "allowlist"
+  }
+}
+```
+
+- `"mode": "allowlist"` — only explicitly listed licenses are permitted (strictest)
+- `"mode": "denylist"` — everything except denied licenses is permitted (more permissive)
+- Undetectable/missing licenses should be flagged for manual review
+
+**Integration Points:**
+
+- Part of `gomion verify` — license violations reported alongside lint/vet/test results
+- Part of the Pre-commit Pipeline — configurable per-stage
+- Part of Dependency Health Reports — "2 dependencies have unapproved licenses"
+- **Profile Registry** — License policies are a natural publishable artifact. An org publishes their approved license policy; team members consume it via `gomion profile use acme-corp/license-policy`. This is an inherently organizational concern — solo developers rarely care, but orgs *mandate* it.
+
+**Implementation Notes:**
+
+- Use `go-licenses` (google/go-licenses) or parse LICENSE files directly
+- Cache license detection results to avoid repeated scanning
+- Handle edge cases: dual-licensed dependencies, custom licenses, no LICENSE file
+- Transitive dependencies must be checked, not just direct dependencies
+
+**Real-World Context:**
+
+Organizations like SingleStore enforce strict license policies across all dependencies. Today this typically requires custom scripts or third-party SaaS tools. Gomion can provide this natively, integrated into the existing verification workflow.
+
+---
+
+### Vendoring Management
+
+**Status:** 🔴 Not Started
+**Priority:** Low
+
+**Description:**
+
+Workspace-aware vendoring support. Vision TBD — this is a placeholder for future design work. Vendoring interacts with `go.work`, `replace` directives, and multi-module workspaces in ways that need careful thought.
+
+**Open Questions:**
+
+- How does vendoring interact with Gomion's replace directive management?
+- Per-module or workspace-wide vendoring?
+- How to handle vendor directories across multiple modules?
+- Integration with the pre-commit pipeline (vendor freshness checks?)
+
+---
+
+---
+
 ## Future Considerations
 
 These are ideas for future exploration, not yet committed to the roadmap:
@@ -802,7 +1199,6 @@ These are ideas for future exploration, not yet committed to the roadmap:
 - **Release Planning & Tagging** - Automated versioning and git tag management
 - **Changelog Generation** - Automatic changelog creation from commit history
 - **Multi-Repo Orchestration** - Commands that operate across multiple related repositories
-- **ClearPath Linter** - Custom linting rules for ClearPath coding style
 - **GitHub Workflow Management** - Ensure standard workflows across all repos
 - **GoReleaser Integration** - Scaffolding and automation for compiled binaries
 - **TUI Mode** - Interactive terminal UI for complex operations

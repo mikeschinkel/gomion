@@ -46,4 +46,13 @@ var (
 
 	// ErrVerificationFailed indicates verification failed
 	ErrVerificationFailed = errors.New("verification failed")
+
+	// ErrCommit represents commit execution errors
+	ErrCommit = errors.New("commit")
+)
+
+var ErrFileMissingFromCommitPlan = errors.New("file missing from commit plan")
+
+var (
+	ErrLoadingFile = errors.New("error loading file")
 )

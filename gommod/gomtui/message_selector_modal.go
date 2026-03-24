@@ -11,18 +11,18 @@ const (
 	unknownPrefixFork = "[?]    " // 7 chars
 )
 
-// MessageListItem adapts MessageCandidate for use with bubblemodal.ListModel
+// MessageListItem adapts MessageCandidate for use with teamodal.ListModel
 type MessageListItem struct {
 	candidate *gompkg.MessageCandidate
 	isActive  bool
 }
 
-// ID implements bubblemodal.ListItem
+// ID implements teamodal.ListItem
 func (m MessageListItem) ID() string {
 	return m.candidate.ID
 }
 
-// Label implements bubblemodal.ListItem
+// Label implements teamodal.ListItem
 // Shows source prefix: [Auto], [User], or [Fork]
 func (m MessageListItem) Label() string {
 	var prefix string
@@ -38,14 +38,14 @@ func (m MessageListItem) Label() string {
 		prefix = unknownPrefixFork
 	}
 
-	title := m.candidate.Title
-	if title == "" {
-		title = "(no title)"
+	subject := m.candidate.Subject
+	if subject == "" {
+		subject = "(no subject)"
 	}
-	return prefix + title
+	return prefix + subject
 }
 
-// IsActive implements bubblemodal.ListItem
+// IsActive implements teamodal.ListItem
 func (m MessageListItem) IsActive() bool {
 	return m.isActive
 }

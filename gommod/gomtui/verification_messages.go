@@ -1,7 +1,7 @@
 package gomtui
 
 import (
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/mikeschinkel/gomion/gommod/goutils"
 )
 
@@ -68,5 +68,11 @@ type verifyCachedMsg struct {
 
 // verifyRerunMsg signals user wants to re-run verification (ignore cache)
 type verifyRerunMsg struct {
+	moduleInfo *goutils.ModuleInfo
+}
+
+// verifyStartDirectMsg starts verification directly (bypasses replace check).
+// Used after replaces have already been handled or when no external replaces exist.
+type verifyStartDirectMsg struct {
 	moduleInfo *goutils.ModuleInfo
 }

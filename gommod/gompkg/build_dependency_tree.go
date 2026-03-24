@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 
 	"github.com/mikeschinkel/go-cliutil"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-logutil"
-	"github.com/mikeschinkel/gomion/gommod/bubbledep"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
+	"github.com/mikeschinkel/gomion/gommod/gogit"
 	"github.com/mikeschinkel/gomion/gommod/goutils"
 )
 
@@ -20,15 +22,19 @@ type BuildDependencyTreeArgs struct {
 	Writer   cliutil.Writer // Optional - defaults to cliutil.NewWriter(nil)
 }
 
-// BuildDependencyTree scans repos and builds a bubbledep.Tree structure
+// BuildDependencyTree scans repos and builds a *teatree.Node[GomionNodeData] tree
 // representing the module dependency graph across all scanned repos
-func BuildDependencyTree(ctx context.Context, startRepoPath dt.DirPath, args *BuildDependencyTreeArgs) (tree *bubbledep.Tree, err error) {
+func BuildDependencyTree(ctx context.Context, startRepoPath dt.DirPath, args *BuildDependencyTreeArgs) (root *teatree.Node[GomionNodeData], err error) {
 	var files []dt.Filepath
-	var graph *goutils.ModuleGraph
+	var graph *gogit.ModuleGraph
 	var rootModule *goutils.Module
-	var rootNode bubbledep.Node
-	var nodeCache map[goutils.ModulePath]bubbledep.Node
+	var rootNode *teatree.Node[GomionNodeData]
+	var nodeCache map[goutils.ModulePath]*teatree.Node[GomionNodeData]
+	var stateCache map[goutils.ModulePath]*gogit.ModuleState
+	var reachable map[goutils.ModulePath]*goutils.Module
 	var repoDirsToScan []dt.DirPath
+	var commitGroups map[goutils.ModulePath][]CompanionDir
+	var companionSet map[goutils.ModulePath]bool
 
 	// Apply defaults
 	if args == nil {
@@ -73,7 +79,7 @@ func BuildDependencyTree(ctx context.Context, startRepoPath dt.DirPath, args *Bu
 
 	// Find all go.mod files across all repos to scan
 	// Include all repos - filtering by dirty/clean happens later in buildNode()
-	files, err = FindGoModFiles[dt.Filepath](FindGoModFilesArgs{
+	files, err = FindGoModFiles[dt.Filepath](ctx, FindGoModFilesArgs{
 		DirPaths:          repoDirsToScan,
 		Config:            args.Config,
 		ContinueOnErr:     false,
@@ -92,7 +98,7 @@ func BuildDependencyTree(ctx context.Context, startRepoPath dt.DirPath, args *Bu
 	}
 
 	// Build dependency graph from ALL go.mod files
-	graph = goutils.NewGraph(startRepoPath, files, goutils.ModuleGraphArgs{
+	graph = gogit.NewGraph(startRepoPath, files, gogit.ModuleGraphArgs{
 		Writer: args.Writer,
 		Logger: args.Logger,
 	})
@@ -108,33 +114,50 @@ func BuildDependencyTree(ctx context.Context, startRepoPath dt.DirPath, args *Bu
 		goto end
 	}
 
-	// Build nodes with cache to handle shared dependencies
-	nodeCache = make(map[goutils.ModulePath]bubbledep.Node)
+	// Build commit groups: detect importability and assign companions
+	commitGroups, companionSet = buildCommitGroupsFromGraph(graph, startRepoPath)
+
+	// Build nodes with caches to handle shared dependencies and avoid redundant checks
+	nodeCache = make(map[goutils.ModulePath]*teatree.Node[GomionNodeData])
+	stateCache = make(map[goutils.ModulePath]*gogit.ModuleState)
+
+	// Collect only modules reachable from root (pure map lookups, no subprocesses)
+	// then precompute module states concurrently for just those modules
+	if rootModule != nil {
+		reachable = collectReachableModules(rootModule, graph)
+	} else {
+		reachable = collectRepoModulesAndDeps(startRepoPath, graph)
+	}
+	precomputeModuleStates(ctx, graph, reachable, stateCache)
 
 	if rootModule != nil {
 		// Single-module repo or multi-module with root module
-		rootNode, err = buildNode(ctx, rootModule, graph, nodeCache)
+		rootNode, err = buildNode(ctx, rootModule, graph, nodeCache, stateCache, commitGroups, companionSet)
 		if err != nil {
 			goto end
 		}
+		// If root module doesn't need commit and has no children, exclude it
+		state := getModuleState(ctx, rootModule, graph, stateCache)
+		if rootNode != nil && !state.NeedsCommit() && len(rootNode.Children()) == 0 {
+			rootNode = nil
+		}
 	} else {
 		// Multi-module repo without root module - create RepoNode
-		rootNode, err = buildRepoNode(ctx, startRepoPath, graph, nodeCache)
+		rootNode, err = buildRepoNode(ctx, startRepoPath, graph, nodeCache, stateCache, commitGroups, companionSet)
 		if err != nil {
 			goto end
 		}
 	}
 
-	// Create Tree structure
-	tree = bubbledep.NewTree(rootNode)
+	root = rootNode
 
 end:
-	return tree, err
+	return root, err
 }
 
 // findRootModule finds the module at the repository root
 // Returns nil if no root module exists (multi-module repo without root go.mod)
-func findRootModule(graph *goutils.ModuleGraph, repoPath dt.DirPath) (module *goutils.Module, err error) {
+func findRootModule(graph *gogit.ModuleGraph, repoPath dt.DirPath) (module *goutils.Module, err error) {
 	var moduleDir goutils.ModuleDir
 
 	// Look for module in the repo root directory
@@ -145,49 +168,154 @@ func findRootModule(graph *goutils.ModuleGraph, repoPath dt.DirPath) (module *go
 	return module, err
 }
 
-// isModuleInFlux checks if a module is in-flux by checking git status
-// Returns true if the module's working tree is dirty or has other in-flux indicators
-func isModuleInFlux(module *goutils.Module, graph *goutils.ModuleGraph) (inFlux bool) {
-	var moduleExt *ModuleExt
+// getModuleState returns the ModuleState for a module, using the cache.
+// On error, returns a zero-value ModuleState (conservative: nothing needs attention).
+func getModuleState(ctx context.Context, module *goutils.Module, graph *gogit.ModuleGraph, stateCache map[goutils.ModulePath]*gogit.ModuleState) (ms *gogit.ModuleState) {
+	var mws *gogit.ModuleWithState
 	var err error
-	var reason string
+	var ok bool
 
-	// Create ModuleExt to access IsInFlux() method
-	moduleExt = &ModuleExt{
+	// Check cache first
+	ms, ok = stateCache[module.Path]
+	if ok {
+		goto end
+	}
+
+	// Create ModuleWithState to access ComputeModuleState() method
+	mws = &gogit.ModuleWithState{
 		Module: module,
 	}
-	err = moduleExt.SetGraph(graph)
+	err = mws.SetGraph(graph)
 	if err != nil {
+		ms = &gogit.ModuleState{}
 		goto end
 	}
 
-	// Check if module is in-flux (dirty git status, etc.)
-	inFlux, reason, err = moduleExt.IsInFlux(context.Background())
+	ms, err = mws.ComputeModuleState(ctx)
 	if err != nil {
-		// On error, assume not in-flux (conservative choice)
-		// Errors might happen if directory is not a git repo, no permissions, etc.
-		// TODO: Add logging once logger is available in this context
-		_ = reason // Keep reason for potential debugging
+		ms = &gogit.ModuleState{}
 		goto end
 	}
+
+	// Cache the result
+	stateCache[module.Path] = ms
 
 end:
-	return inFlux
+	return ms
 }
 
-// buildNode recursively builds a bubbledep.Node from a Module
-func buildNode(ctx context.Context, module *goutils.Module, graph *goutils.ModuleGraph, cache map[goutils.ModulePath]bubbledep.Node) (node bubbledep.Node, err error) {
+// collectReachableModules walks the requires graph from a root module,
+// returning all local modules reachable via dependency edges.
+// This is pure map lookups — no subprocesses.
+func collectReachableModules(root *goutils.Module, graph *gogit.ModuleGraph) (reachable map[goutils.ModulePath]*goutils.Module) {
+	var depModuleDirs goutils.ModuleDirMap
+	var depModuleDir goutils.ModuleDir
+	var depModule *goutils.Module
+	var ok bool
+
+	reachable = make(map[goutils.ModulePath]*goutils.Module)
+	stack := []*goutils.Module{root}
+	for len(stack) > 0 {
+		mod := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+
+		_, ok = reachable[mod.Path]
+		if ok {
+			continue
+		}
+		reachable[mod.Path] = mod
+
+		for _, req := range mod.Requires {
+			if !mod.IsProductionRequire(req) {
+				continue
+			}
+			depModuleDirs, ok = graph.ModuleDirByModulePath[req.Path]
+			if !ok {
+				continue
+			}
+			for depModuleDir = range depModuleDirs {
+				break
+			}
+			depModule, ok = graph.ModulesByModuleDir[depModuleDir]
+			if !ok {
+				continue
+			}
+			_, ok = reachable[depModule.Path]
+			if ok {
+				continue
+			}
+			stack = append(stack, depModule)
+		}
+	}
+	return reachable
+}
+
+// collectRepoModulesAndDeps collects all modules in the given repo
+// plus all their transitive local dependencies.
+func collectRepoModulesAndDeps(repoPath dt.DirPath, graph *gogit.ModuleGraph) (reachable map[goutils.ModulePath]*goutils.Module) {
+	reachable = make(map[goutils.ModulePath]*goutils.Module)
+	for moduleDir, module := range graph.ModulesByModuleDir {
+		if !dt.DirPath(moduleDir).HasPrefix(repoPath) {
+			continue
+		}
+		// Collect this module and all its transitive deps
+		for path, mod := range collectReachableModules(module, graph) {
+			reachable[path] = mod
+		}
+	}
+	return reachable
+}
+
+// precomputeModuleStates runs ComputeModuleState concurrently for the given
+// modules, populating stateCache so subsequent calls are instant cache hits.
+func precomputeModuleStates(ctx context.Context, graph *gogit.ModuleGraph, modules map[goutils.ModulePath]*goutils.Module, stateCache map[goutils.ModulePath]*gogit.ModuleState) {
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+
+	for _, module := range modules {
+		wg.Add(1)
+		go func(mod *goutils.Module) {
+			var mws *gogit.ModuleWithState
+			var ms *gogit.ModuleState
+
+			defer wg.Done()
+
+			mws = &gogit.ModuleWithState{
+				Module: mod,
+			}
+			err := mws.SetGraph(graph)
+			if err != nil {
+				return
+			}
+			ms, err = mws.ComputeModuleState(ctx)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			stateCache[mod.Path] = ms
+			mu.Unlock()
+		}(module)
+	}
+	wg.Wait()
+}
+
+// buildNode recursively builds a *teatree.Node[GomionNodeData] from a Module
+func buildNode(ctx context.Context, module *goutils.Module, graph *gogit.ModuleGraph, cache map[goutils.ModulePath]*teatree.Node[GomionNodeData], stateCache map[goutils.ModulePath]*gogit.ModuleState, commitGroups map[goutils.ModulePath][]CompanionDir, companionSet map[goutils.ModulePath]bool) (node *teatree.Node[GomionNodeData], err error) {
 	var ok bool
 	var displayName string
 	var depModulePath goutils.ModulePath
 	var depModuleDirs goutils.ModuleDirMap
 	var depModuleDir goutils.ModuleDir
 	var depModule *goutils.Module
-	var depNode bubbledep.Node
-	var dependencies []bubbledep.Node
-	var moduleNode *ModuleNode
+	var depNode *teatree.Node[GomionNodeData]
+	var moduleNode *teatree.Node[GomionNodeData]
 	var moduleDir dt.DirPath
 	var repoRoot dt.DirPath
+
+	// Skip companion modules — they are folded into their anchor's commit group
+	if companionSet[module.Path] {
+		goto end
+	}
 
 	// Check cache first to handle shared dependencies
 	node, ok = cache[module.Path]
@@ -212,16 +340,19 @@ func buildNode(ctx context.Context, module *goutils.Module, graph *goutils.Modul
 		err = nil
 	}
 
-	// Create ModuleNode placeholder (will set dependencies later to avoid infinite recursion)
-	moduleNode = NewModuleNode(module.Path, moduleDir, repoRoot, &ModuleNodeArgs{
-		DisplayName: displayName,
-	})
-
-	// Add to cache immediately to handle cycles
+	// Create ModuleNode with companion dirs from commit groups
+	moduleNode = NewModuleNode(module.Path, moduleDir, repoRoot, displayName)
+	if companions, hasCompanions := commitGroups[module.Path]; hasCompanions {
+		data := (*moduleNode.Data()).(*ModuleNodeData)
+		data.CompanionDirs = companions
+	}
 	cache[module.Path] = moduleNode
 
-	// Build dependency nodes
+	// Build and attach dependency nodes
 	for _, req := range module.Requires {
+		if !module.IsProductionRequire(req) {
+			continue
+		}
 		depModulePath = req.Path
 
 		// Look up module directory for this dependency
@@ -242,23 +373,28 @@ func buildNode(ctx context.Context, module *goutils.Module, graph *goutils.Modul
 			continue
 		}
 
-		// Check if dependency is in-flux using git status
-		// Only include in-flux modules in the tree
-		if !isModuleInFlux(depModule, graph) {
+		// Skip companion modules — they don't appear as separate tree nodes
+		if companionSet[depModule.Path] {
+			continue
+		}
+
+		// Only include modules that need committing in the tree
+		depState := getModuleState(ctx, depModule, graph, stateCache)
+		if !depState.NeedsCommit() {
 			continue
 		}
 
 		// Recursively build dependency node
-		depNode, err = buildNode(ctx, depModule, graph, cache)
+		depNode, err = buildNode(ctx, depModule, graph, cache, stateCache, commitGroups, companionSet)
 		if err != nil {
 			goto end
 		}
 
-		dependencies = append(dependencies, depNode)
+		if depNode != nil {
+			moduleNode.AddChild(depNode)
+		}
 	}
 
-	// Now set dependencies (after recursion)
-	moduleNode.SetDependencies(dependencies)
 	node = moduleNode
 
 end:
@@ -273,22 +409,23 @@ func formatDisplayName(module *goutils.Module) (name string, err error) {
 }
 
 // buildRepoNode creates a RepoNode for multi-module repos without root go.mod
-func buildRepoNode(ctx context.Context, repoPath dt.DirPath, graph *goutils.ModuleGraph, cache map[goutils.ModulePath]bubbledep.Node) (node bubbledep.Node, err error) {
+func buildRepoNode(ctx context.Context, repoPath dt.DirPath, graph *gogit.ModuleGraph, cache map[goutils.ModulePath]*teatree.Node[GomionNodeData], stateCache map[goutils.ModulePath]*gogit.ModuleState, commitGroups map[goutils.ModulePath][]CompanionDir, companionSet map[goutils.ModulePath]bool) (node *teatree.Node[GomionNodeData], err error) {
 	var remoteURL dt.URL
 	var displayName string
-	var dependencies []bubbledep.Node
+	var repoNode *teatree.Node[GomionNodeData]
 	var moduleDir goutils.ModuleDir
 	var module *goutils.Module
-	var depNode bubbledep.Node
+	var depNode *teatree.Node[GomionNodeData]
 
 	// Get git remote URL
-	remoteURL, err = getGitRemoteURL(repoPath)
+	remoteURL, err = getGitRemoteURL(ctx, repoPath)
 	if err != nil {
 		goto end
 	}
 
 	// Create display name - just the URL
 	displayName = string(remoteURL)
+	repoNode = NewRepoNode(displayName, remoteURL)
 
 	// Build nodes for all IN-FLUX modules in the repo
 	for moduleDir, module = range graph.ModulesByModuleDir {
@@ -297,45 +434,73 @@ func buildRepoNode(ctx context.Context, repoPath dt.DirPath, graph *goutils.Modu
 			continue
 		}
 
-		// Only include in-flux modules
-		// TEMPORARY: Disable filtering to debug tree building
-		inFlux := true // isModuleInFlux(module, graph)
-		if !inFlux {
+		// Skip companion modules — they are folded into their anchor's commit group
+		if companionSet[module.Path] {
+			continue
+		}
+
+		// Only include modules that need committing
+		modState := getModuleState(ctx, module, graph, stateCache)
+		if !modState.NeedsCommit() {
 			continue
 		}
 
 		// Build node for this module
-		depNode, err = buildNode(ctx, module, graph, cache)
+		depNode, err = buildNode(ctx, module, graph, cache, stateCache, commitGroups, companionSet)
 		if err != nil {
 			goto end
 		}
 
-		dependencies = append(dependencies, depNode)
+		if depNode != nil {
+			repoNode.AddChild(depNode)
+		}
 	}
 
-	// Log result
-	if len(dependencies) == 0 {
-		// This might be expected if no modules are in-flux
-		_ = dependencies
-	}
-
-	// Create RepoNode
-	node = NewRepoNode(displayName, remoteURL, dependencies)
+	node = repoNode
 
 end:
 	return node, err
 }
 
+// buildCommitGroupsFromGraph detects importability for all modules in the graph
+// and builds commit groups. Returns the groups map and a set of companion module paths.
+func buildCommitGroupsFromGraph(graph *gogit.ModuleGraph, startRepoPath dt.DirPath) (groups map[goutils.ModulePath][]CompanionDir, companionSet map[goutils.ModulePath]bool) {
+	var discovered []DiscoveredModule
+
+	discovered = make([]DiscoveredModule, 0, len(graph.ModulesByModuleDir))
+	for moduleDir, module := range graph.ModulesByModuleDir {
+		result := goutils.DetectImportability(dt.DirPath(moduleDir))
+		discovered = append(discovered, DiscoveredModule{
+			ModulePath: module.Path,
+			ModuleDir:  dt.DirPath(moduleDir),
+			RepoRoot:   startRepoPath,
+			Importable: result.Result != goutils.NonImportable,
+		})
+	}
+
+	groups = BuildCommitGroups(discovered, startRepoPath)
+
+	// Build companion set for quick lookups
+	companionSet = make(map[goutils.ModulePath]bool)
+	for _, companions := range groups {
+		for _, c := range companions {
+			companionSet[c.ModulePath] = true
+		}
+	}
+
+	return groups, companionSet
+}
+
 // getGitRemoteURL gets the git remote URL for a repository
-func getGitRemoteURL(repoPath dt.DirPath) (url dt.URL, err error) {
+func getGitRemoteURL(ctx context.Context, repoPath dt.DirPath) (url dt.URL, err error) {
 	var repo *gitutils.Repo
 
-	repo, err = gitutils.OpenRepo(repoPath)
+	repo, err = gitutils.OpenRepo(ctx, repoPath)
 	if err != nil {
 		goto end
 	}
 
-	url, err = repo.CurrentRemoteURL()
+	url, err = repo.CurrentRemoteURL(ctx)
 	if err != nil {
 		goto end
 	}

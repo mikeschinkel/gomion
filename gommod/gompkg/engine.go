@@ -8,6 +8,7 @@ import (
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-dt/dtx"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
+	"github.com/mikeschinkel/gomion/gommod/gogit"
 	"github.com/mikeschinkel/gomion/gommod/goutils"
 )
 
@@ -88,9 +89,10 @@ type StreamingHook func(message string)
 
 // ReleaseEngine is the core engine that selects a leaf module and computes verdict
 type ReleaseEngine struct {
-	args  EngineArgs
-	graph *goutils.ModuleGraph
-	hook  StreamingHook
+	args       EngineArgs
+	graph      *gogit.ModuleGraph
+	hook       StreamingHook
+	stateCache map[goutils.ModulePath]*gogit.ModuleState
 }
 
 // NewReleaseEngine creates a new release planning engine
@@ -118,6 +120,8 @@ func (e *ReleaseEngine) Run(ctx context.Context) (result *EngineResult, err erro
 		Verdict: VerdictUnknown,
 	}
 
+	e.stateCache = make(map[goutils.ModulePath]*gogit.ModuleState)
+
 	// Step 1: Normalize and validate start directory
 	startDir := e.args.StartDir
 	if startDir == "" {
@@ -142,7 +146,7 @@ func (e *ReleaseEngine) Run(ctx context.Context) (result *EngineResult, err erro
 	}
 
 	// Step 1.5: OpenRepo Git repo for starting repo
-	repo, err = gitutils.OpenRepo(repoDir)
+	repo, err = gitutils.OpenRepo(ctx, repoDir)
 	if err != nil {
 		// Not a git repo - skip
 		err = nil
@@ -165,7 +169,7 @@ func (e *ReleaseEngine) Run(ctx context.Context) (result *EngineResult, err erro
 
 	// Step 3: Find all go.mod files
 	e.stream("Finding go.mod files...")
-	goModFiles, err = FindGoModFiles[dt.Filepath](FindGoModFilesArgs{
+	goModFiles, err = FindGoModFiles[dt.Filepath](ctx, FindGoModFilesArgs{
 		DirPaths:          repoDirsToScan,
 		Config:            e.args.Config,
 		ContinueOnErr:     false,
@@ -187,7 +191,7 @@ func (e *ReleaseEngine) Run(ctx context.Context) (result *EngineResult, err erro
 
 	// Step 4: Build the module dependency graph
 	e.stream("Building module dependency graph...")
-	e.graph = goutils.NewGraph(repoDir, goModFiles, goutils.ModuleGraphArgs{
+	e.graph = gogit.NewGraph(repoDir, goModFiles, gogit.ModuleGraphArgs{
 		Logger: e.args.Logger,
 		Writer: e.args.Writer,
 	})
@@ -287,11 +291,10 @@ func (e *ReleaseEngine) gatherGitStatus(ctx context.Context, result *EngineResul
 	var upstreamState gitutils.UpstreamState
 	var counts gitutils.StatusCounts
 	var modRelPath dt.PathSegments
-	var excludePaths []dt.PathSegments
 	var missingTags []string
 
 	// OpenRepo the git repository
-	repo, err = gitutils.OpenRepo(result.LeafRepoDir)
+	repo, err = gitutils.OpenRepo(ctx, result.LeafRepoDir)
 	if err != nil {
 		// Not a git repo - skip gathering status
 		err = nil
@@ -303,7 +306,7 @@ func (e *ReleaseEngine) gatherGitStatus(ctx context.Context, result *EngineResul
 	result.Remote = repo.Remote
 
 	// Get ahead/behind counts
-	upstreamState, err = repo.UpstreamState()
+	upstreamState, err = repo.UpstreamState(ctx)
 	if err != nil {
 		// No upstream - not fatal, skip it
 		err = nil
@@ -319,7 +322,7 @@ func (e *ReleaseEngine) gatherGitStatus(ctx context.Context, result *EngineResul
 	// Check for tags on remote that don't exist locally, and fetch them if found
 	modRelPath, err = result.LeafModuleDir.Rel(result.LeafRepoDir)
 	if err == nil {
-		missingTags, err = repo.CompareRemoteTags(ctx, string(modRelPath))
+		missingTags, err = repo.CompareRemoteTags(ctx, modRelPath)
 		if err == nil && len(missingTags) > 0 {
 			// Auto-fetch missing tags
 			e.stream("Fetching missing tags from remote...")
@@ -344,11 +347,17 @@ func (e *ReleaseEngine) gatherGitStatus(ctx context.Context, result *EngineResul
 		// Can't determine relative path - fall back to full repo status
 		counts, err = repo.StatusCounts(ctx, nil)
 	} else {
-		// Build list of submodule paths to exclude
-		excludePaths = e.getSubmodulePathsToExclude(result.LeafRepoDir, result.LeafModuleDir)
+		// Compute module scope using filesystem-based discovery to correctly
+		// exclude ALL nested submodules, not just graph-known ones
+		scope := gogit.ComputeModuleScope(dt.RelDirPath(modRelPath), &gogit.FSScopeSource{
+			RepoDir: result.LeafRepoDir,
+		})
 
 		// Get file status counts for the specific module directory, excluding submodules
-		counts, err = repo.StatusCountsInPathExcluding(modRelPath, excludePaths)
+		counts, err = repo.StatusCounts(ctx, &gitutils.StatusArgs{
+			Path:         modRelPath,
+			ExcludePaths: scope.ExcludePaths,
+		})
 	}
 	if err != nil {
 		// Can't get status - not fatal, skip it
@@ -363,45 +372,16 @@ end:
 	return err
 }
 
-// getSubmodulePathsToExclude returns paths of other modules in the same repo that should be excluded
-func (e *ReleaseEngine) getSubmodulePathsToExclude(repoDir goutils.RepoDir, moduleDir goutils.ModuleDir) (excludePaths []dt.PathSegments) {
-	if e.graph == nil {
-		return nil
-	}
-
-	// Get all modules in this repo
-	repoModules := e.getRepoModules(repoDir)
-
-	for _, otherModDir := range repoModules {
-		// Skip the module we're checking
-		if otherModDir == moduleDir {
-			continue
-		}
-
-		// Check if this other module is a subdirectory of our module
-		relPath, err := otherModDir.Rel(moduleDir)
-		if err != nil {
-			// Not a subdirectory, skip
-			continue
-		}
-
-		// This is a submodule that should be excluded
-		excludePaths = append(excludePaths, relPath)
-	}
-
-	return excludePaths
-}
-
 // findLeafModule finds a module with no in-flux dependencies
 // Returns the first module found whose dependencies are not in-flux
 func (e *ReleaseEngine) findLeafModule(ctx context.Context) (leafDir goutils.ModuleDir, err error) {
-	var traverseResult *goutils.TraverseResult
+	var traverseResult *gogit.TraverseResult
 	var leafCandidates []goutils.ModuleDir
 
 	// Get the repo we're starting from
 	_, ok := e.graph.ReposByRepoDir[e.graph.RepoDir]
 	if !ok {
-		err = NewErr(goutils.ErrNoGoModuleFound, "repo", e.graph.RepoDir)
+		err = NewErr(gogit.ErrNoGoModuleFound, "repo", e.graph.RepoDir)
 		goto end
 	}
 
@@ -414,7 +394,6 @@ func (e *ReleaseEngine) findLeafModule(ctx context.Context) (leafDir goutils.Mod
 	// Collect ALL in-flux modules whose dependencies are clean (not in-flux)
 	for _, moduleDirs := range traverseResult.RepoModules.Iterator() {
 		for _, modDir := range moduleDirs {
-			var inFlux bool
 			var depsInFlux bool
 
 			module, ok := e.graph.ModulesByModuleDir[modDir]
@@ -422,22 +401,23 @@ func (e *ReleaseEngine) findLeafModule(ctx context.Context) (leafDir goutils.Mod
 				continue
 			}
 
-			// Check if this module is in-flux
-			inFlux, err = e.isModuleInFlux(ctx, module)
+			// Check if this module needs releasing
+			var modState *gogit.ModuleState
+			modState, err = e.getModuleState(ctx, module)
 			if err != nil {
 				// Log error but continue searching
 				if e.args.Logger != nil {
-					e.args.Logger.Warn("Error checking in-flux status", "module", modDir, "error", err)
+					e.args.Logger.Warn("Error checking module state", "module", modDir, "error", err)
 				}
 				continue
 			}
 
-			if !inFlux {
+			if !modState.NeedsRelease() {
 				// Module is clean, skip it (already released)
 				continue
 			}
 
-			// Module is in-flux, check if its dependencies are also in-flux
+			// Module needs release, check if its dependencies also need release
 			depsInFlux, err = e.hasDependenciesInFlux(ctx, module)
 			if err != nil {
 				// Log error but continue searching
@@ -461,7 +441,7 @@ func (e *ReleaseEngine) findLeafModule(ctx context.Context) (leafDir goutils.Mod
 	}
 
 	// If we get here, no suitable leaf was found
-	err = NewErr(goutils.ErrNoGoModuleFound,
+	err = NewErr(gogit.ErrNoGoModuleFound,
 		"reason", "no in-flux modules found with clean dependencies",
 		"repo", e.graph.RepoDir,
 	)
@@ -470,46 +450,57 @@ end:
 	return leafDir, err
 }
 
-// isModuleInFlux checks if a module's dependencies are in-flux
-func (e *ReleaseEngine) isModuleInFlux(ctx context.Context, module *goutils.Module) (inFlux bool, err error) {
-	var reason string
-	var moduleExt *ModuleExt
+// getModuleState returns the cached ModuleState for a module, computing if needed.
+func (e *ReleaseEngine) getModuleState(ctx context.Context, module *goutils.Module) (ms *gogit.ModuleState, err error) {
+	var moduleExt *gogit.ModuleWithState
+	var ok bool
 
-	// Wrap base module in ModuleExt to access IsInFlux
-	moduleExt = &ModuleExt{Module: module}
+	// Check cache first
+	ms, ok = e.stateCache[module.Path]
+	if ok {
+		goto end
+	}
+
+	// Wrap base module in ModuleWithState to access ComputeModuleState
+	moduleExt = &gogit.ModuleWithState{Module: module}
 	err = moduleExt.SetGraph(e.graph)
 	if err != nil {
+		ms = &gogit.ModuleState{}
 		goto end
 	}
 
-	// Use ModuleExt.IsInFlux() method
-	inFlux, reason, err = moduleExt.IsInFlux(ctx)
+	ms, err = moduleExt.ComputeModuleState(ctx)
 	if err != nil {
+		ms = &gogit.ModuleState{}
 		goto end
 	}
 
-	// Log reason if in-flux and logger available
-	if inFlux && e.args.Logger != nil {
+	// Cache the result
+	e.stateCache[module.Path] = ms
+
+	// Log if in-flux and logger available
+	if ms.IsInFlux() && e.args.Logger != nil {
 		e.args.Logger.Debug("Module is in-flux",
 			"module", module.Dir(),
-			"reason", reason)
+			"needsCommit", ms.NeedsCommit(),
+			"needsRelease", ms.NeedsRelease())
 	}
 
 end:
-	return inFlux, err
+	return ms, err
 }
 
-// hasDependenciesInFlux checks if any of this module's dependencies are in-flux
+// hasDependenciesInFlux checks if any of this module's dependencies need releasing
 func (e *ReleaseEngine) hasDependenciesInFlux(ctx context.Context, module *goutils.Module) (hasInFluxDeps bool, err error) {
 	var requireDirs []goutils.ModuleDir
 
 	// Get the module directories that this module depends on
-	requireDirs = module.RequireDirs()
+	requireDirs = e.graph.RequireDirs(module)
 
 	for _, depDir := range requireDirs {
 		var depModule *goutils.Module
+		var depState *gogit.ModuleState
 		var ok bool
-		var inFlux bool
 
 		depModule, ok = e.graph.ModulesByModuleDir[depDir]
 		if !ok {
@@ -517,14 +508,13 @@ func (e *ReleaseEngine) hasDependenciesInFlux(ctx context.Context, module *gouti
 			continue
 		}
 
-		// Check if this dependency is in-flux
-		inFlux, err = e.isModuleInFlux(ctx, depModule)
+		// Check if this dependency needs releasing
+		depState, err = e.getModuleState(ctx, depModule)
 		if err != nil {
 			goto end
 		}
 
-		if inFlux {
-			// Found an in-flux dependency
+		if depState.NeedsRelease() {
 			hasInFluxDeps = true
 			goto end
 		}
@@ -537,12 +527,12 @@ end:
 }
 
 // checkTaggedButNotPushed checks if there's a local tag that hasn't been pushed
-func (e *ReleaseEngine) checkTaggedButNotPushed(_ context.Context, result *EngineResult) (err error) {
+func (e *ReleaseEngine) checkTaggedButNotPushed(ctx context.Context, result *EngineResult) (err error) {
 	var repo *gitutils.Repo
 	var upstreamState gitutils.UpstreamState
 
 	// OpenRepo the git repository
-	repo, err = gitutils.OpenRepo(result.LeafRepoDir)
+	repo, err = gitutils.OpenRepo(ctx, result.LeafRepoDir)
 	if err != nil {
 		// Not a git repo or can't access - just skip the check
 		result.LocalTagNotPushed = false
@@ -551,7 +541,7 @@ func (e *ReleaseEngine) checkTaggedButNotPushed(_ context.Context, result *Engin
 	}
 
 	// Check upstream state
-	upstreamState, err = repo.UpstreamState()
+	upstreamState, err = repo.UpstreamState(ctx)
 	if err != nil {
 		// No upstream configured - skip check
 		result.LocalTagNotPushed = false
@@ -581,7 +571,7 @@ func (e *ReleaseEngine) computeVerdict(ctx context.Context, result *EngineResult
 	var cached *gitutils.CachedWorktree
 	var baselineModuleDir dt.DirPath
 	var currentModuleDir dt.DirPath
-	var inFlux bool
+	var modState *gogit.ModuleState
 
 	// Check if module has in-flux dependencies - if so, withhold verdict
 	module, ok := e.graph.ModulesByModuleDir[result.LeafModuleDir]
@@ -591,22 +581,22 @@ func (e *ReleaseEngine) computeVerdict(ctx context.Context, result *EngineResult
 		goto end
 	}
 
-	inFlux, err = e.isModuleInFlux(ctx, module)
+	modState, err = e.getModuleState(ctx, module)
 	if err != nil {
 		result.Verdict = VerdictWithheld
-		result.VerdictReason = "error checking in-flux status: " + err.Error()
+		result.VerdictReason = "error checking module state: " + err.Error()
 		err = nil // Don't fail, just withhold verdict
 		goto end
 	}
 
-	if inFlux {
+	if modState.NeedsRelease() {
 		result.Verdict = VerdictWithheld
-		result.VerdictReason = "module is in-flux (clean it up before verdict can be assessed)"
+		result.VerdictReason = "module needs release (clean it up before verdict can be assessed)"
 		goto end
 	}
 
 	// OpenRepo git repository
-	repo, err = gitutils.OpenRepo(result.LeafRepoDir)
+	repo, err = gitutils.OpenRepo(ctx, result.LeafRepoDir)
 	if err != nil {
 		result.Verdict = VerdictWithheld
 		result.VerdictReason = "not a git repository"
@@ -615,7 +605,7 @@ func (e *ReleaseEngine) computeVerdict(ctx context.Context, result *EngineResult
 	}
 
 	// Get HEAD SHA
-	headSHA, err = repo.RevParse("HEAD")
+	headSHA, err = repo.RevParse(ctx, "HEAD")
 	if err != nil {
 		result.Verdict = VerdictWithheld
 		result.VerdictReason = "cannot determine HEAD: " + err.Error()

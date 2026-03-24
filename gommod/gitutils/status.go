@@ -6,10 +6,11 @@ import (
 	"github.com/mikeschinkel/go-dt"
 )
 
-// StatusArgs contains optional arguments for Status()
+// StatusArgs contains optional arguments for Status() and StatusCounts()
 type StatusArgs struct {
-	Path          dt.PathSegments // Optional path to check status for
-	HumanReadable bool            // If true, return human-readable format; if false, use --porcelain
+	Path          dt.PathSegments   // Optional path to scope status to
+	ExcludePaths  []dt.PathSegments // Subpaths to exclude from counts (e.g. submodule dirs)
+	HumanReadable bool              // If true, return human-readable format; if false, use --porcelain
 }
 
 // Status returns git status output (package-level function)

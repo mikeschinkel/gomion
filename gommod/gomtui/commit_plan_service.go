@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/gomion/gommod/gomcfg"
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
@@ -89,16 +89,11 @@ func (s *CommitPlanService) Save(repoRoot dt.DirPath, modulePath dt.RelDirPath, 
 		return nil
 	}
 
-	// Debug: Log whether CommitReview is present
-	hasReview := plan.CommitReview != nil
-	numBatches := 0
-	if hasReview {
-		numBatches = len(plan.CommitReview.Batches)
-	}
+	// Debug: Log whether CommitReviews are present
+	numReviews := len(plan.CommitReviews)
 	s.logger.Info("CommitPlanService.Save: about to save",
 		"repo_root", repoRoot,
-		"has_commit_review", hasReview,
-		"num_batches", numBatches)
+		"num_reviews", numReviews)
 
 	// Return command that performs the save
 	return func() tea.Msg {

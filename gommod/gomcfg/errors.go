@@ -13,4 +13,5 @@ var ErrFailedToSaveCommitPlan = errors.New("failed to save commit plan")
 var (
 	ErrFailedToLoadRepoConfig  = errors.New("failed to load repo config")
 	ErrFailedToParseRepoConfig = errors.New("failed to parse repo config")
+	ErrFailedToSaveRepoConfig  = errors.New("failed to save repo config")
 )

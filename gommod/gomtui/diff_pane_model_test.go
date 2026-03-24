@@ -1,11 +1,13 @@
 package gomtui
 
 import (
+	"image/color"
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/mikeschinkel/go-dt"
+	"github.com/mikeschinkel/go-tealeaves/teadiffview"
 )
 
 func TestHighlightCode(t *testing.T) {
@@ -151,9 +153,9 @@ func TestDiffPaneModel_SetGutter(t *testing.T) {
 	model = model.SetContent(content, "test.txt")
 
 	chars := []rune{'1', '2', ' '}
-	colors := []lipgloss.Color{
-		CommitGroupColors[0],
-		CommitGroupColors[1],
+	colors := []color.Color{
+		teadiffview.CommitGroupColors[0],
+		teadiffview.CommitGroupColors[1],
 		lipgloss.Color(""),
 	}
 
@@ -203,11 +205,11 @@ func TestDiffPaneModel_SetSize(t *testing.T) {
 		t.Errorf("Height should be 30, got %d", model.height)
 	}
 
-	if model.viewport.Width != 100 {
-		t.Errorf("Viewport width should be 100, got %d", model.viewport.Width)
+	if model.viewport.Width() != 100 {
+		t.Errorf("Viewport width should be 100, got %d", model.viewport.Width())
 	}
 
-	if model.viewport.Height != 30 {
-		t.Errorf("Viewport height should be 30, got %d", model.viewport.Height)
+	if model.viewport.Height() != 30 {
+		t.Errorf("Viewport height should be 30, got %d", model.viewport.Height())
 	}
 }

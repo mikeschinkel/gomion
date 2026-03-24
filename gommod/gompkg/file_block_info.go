@@ -10,23 +10,19 @@ import (
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
 )
 
-// ChangeBlockInfo provides parsed change block data with validation state and group assignment.
+// ChangeBlockInfo provides parsed change block data with validation state.
 // This replaces HunkInfo for UI purposes - each ChangeBlock is ONLY additions or ONLY deletions,
 // unlike Git hunks which can contain both.
 //
-// Assignment model:
-// - LineGroupIDs stores per-line assignments (index 0 = first line of block)
-// - If LineGroupIDs is nil/empty, block is unassigned
-// - First assignment to unassigned block sets all lines
-// - Subsequent assignments only change the targeted line
+// Assignment data (per-line group IDs) lives in CommitBatch's BlockAssignment,
+// NOT here. ChangeBlockInfo is purely runtime diff state.
 type ChangeBlockInfo struct {
-	Index        int                      // 1-based index (matches SplitPaneRow.BlockIndex)
-	Type         gitutils.BlockChangeType // LinesAdded or LinesDeleted
-	CommitRange  gitutils.LineRange       // Range in commit version
-	ActualRange  gitutils.LineRange       // Range in actual version
-	Checksum     string                   // SHA256 of block content (hex string)
-	IsValid      bool                     // Checksum matches saved state
-	LineGroupIDs []int                    // Per-line group assignments (nil = unassigned)
+	Index       int                      // 1-based index (matches SplitPaneRow.BlockIndex)
+	Type        gitutils.BlockChangeType // LinesAdded or LinesDeleted
+	CommitRange gitutils.LineRange       // Range in commit version
+	ActualRange gitutils.LineRange       // Range in actual version
+	Checksum    string                   // SHA256 of block content (hex string)
+	IsValid     bool                     // Checksum matches saved state
 }
 
 // LineCount returns the number of lines in this block
@@ -37,54 +33,14 @@ func (cbi *ChangeBlockInfo) LineCount() int {
 	return cbi.CommitRange.Count
 }
 
-// IsAssigned returns true if the block has any line assignments
-func (cbi *ChangeBlockInfo) IsAssigned() bool {
-	if cbi.LineGroupIDs == nil {
-		return false
-	}
-	for _, gid := range cbi.LineGroupIDs {
-		if gid != 0 {
-			return true
-		}
-	}
-	return false
-}
+// StagingAction indicates how a file should be staged for a particular commit group.
+type StagingAction int
 
-// GetLineGroupID returns the group ID for a specific line within the block.
-// lineOffset is 0-based (0 = first line of block).
-// Returns 0 if unassigned or out of range.
-func (cbi *ChangeBlockInfo) GetLineGroupID(lineOffset int) int {
-	if cbi.LineGroupIDs == nil || lineOffset < 0 || lineOffset >= len(cbi.LineGroupIDs) {
-		return 0
-	}
-	return cbi.LineGroupIDs[lineOffset]
-}
-
-// SetLineGroupID sets the group ID for a specific line within the block.
-// lineOffset is 0-based (0 = first line of block).
-// Initializes LineGroupIDs array if needed.
-func (cbi *ChangeBlockInfo) SetLineGroupID(lineOffset int, groupID int) {
-	lineCount := cbi.LineCount()
-	if lineOffset < 0 || lineOffset >= lineCount {
-		return
-	}
-
-	// Initialize array if needed
-	if cbi.LineGroupIDs == nil {
-		cbi.LineGroupIDs = make([]int, lineCount)
-	}
-
-	cbi.LineGroupIDs[lineOffset] = groupID
-}
-
-// SetAllLineGroupIDs sets all lines in the block to the same group ID.
-func (cbi *ChangeBlockInfo) SetAllLineGroupIDs(groupID int) {
-	lineCount := cbi.LineCount()
-	cbi.LineGroupIDs = make([]int, lineCount)
-	for i := range cbi.LineGroupIDs {
-		cbi.LineGroupIDs[i] = groupID
-	}
-}
+const (
+	StageSkip    StagingAction = iota // No blocks assigned to this group
+	StageWhole                        // All blocks assigned to this group
+	StagePartial                      // Mixed: some assigned to this group, some not
+)
 
 // FileBlockInfo provides parsed change block data for a file with validation state.
 // This replaces FileHunkInfo for UI purposes.
@@ -103,33 +59,157 @@ func (fbi *FileBlockInfo) GetBlockByIndex(blockIndex int) *ChangeBlockInfo {
 	return fbi.Blocks[blockIndex-1]
 }
 
-// GetAllGroupIDs returns all distinct non-zero group IDs that have assignments
-// across all blocks in this file. Useful for detecting divergent assignments.
-func (fbi *FileBlockInfo) GetAllGroupIDs() []int {
-	seen := make(map[int]bool)
+// StagingActionForBatch returns how this file should be staged for the given groupID.
+// Reads assignment data from the CommitBatch (single source of truth).
+// Counts individual lines (not blocks) to handle per-line group assignments correctly.
+// Returns StageSkip if no lines are assigned to groupID.
+// Returns StageWhole if every line is assigned to groupID.
+// Returns StagePartial if some lines are assigned to groupID and some are not.
+func (fbi *FileBlockInfo) StagingActionForBatch(batch *CommitBatch, groupID int) StagingAction {
+	var totalLines int
+	var assignedLines int
+
+	if len(fbi.Blocks) == 0 {
+		return StageSkip
+	}
+
 	for _, block := range fbi.Blocks {
-		for _, gid := range block.GetAllGroupIDs() {
-			seen[gid] = true
+		var ba *BlockAssignment
+		var lineCount int
+
+		ba = batch.FindBlockAssignment(fbi.FilePath, block.Checksum)
+		lineCount = block.LineCount()
+		totalLines += lineCount
+
+		if ba == nil {
+			continue
+		}
+
+		if ba.LineGroupIDs != nil {
+			for _, lgid := range ba.LineGroupIDs {
+				if lgid == groupID {
+					assignedLines++
+				}
+			}
+		} else if ba.GroupID == groupID {
+			assignedLines += lineCount
 		}
 	}
 
-	result := make([]int, 0, len(seen))
-	for gid := range seen {
-		result = append(result, gid)
+	if assignedLines == 0 {
+		return StageSkip
 	}
-	return result
+	if assignedLines == totalLines {
+		return StageWhole
+	}
+	return StagePartial
 }
 
-// GetDivergentGroups returns group IDs that have assignments for this file
-// other than the specified treeGroupID. This detects when a file's blocks
-// are assigned to groups different from where the file appears in the tree.
-func (fbi *FileBlockInfo) GetDivergentGroups(treeGroupID int) []int {
-	var result []int
-	for _, gid := range fbi.GetAllGroupIDs() {
-		if gid != treeGroupID {
-			result = append(result, gid)
+// BuildStagedContent constructs the file content to stage for a partial commit.
+// It walks through the HEAD content (commitLines) using changeBlocks as markers,
+// including or excluding changes based on whether each block is assigned to groupID.
+// Assignment data is read from the CommitBatch (single source of truth).
+//
+// For LinesAdded blocks assigned to groupID: include the added lines from actualLines.
+// For LinesAdded blocks NOT assigned: skip (don't include the additions).
+// For LinesDeleted blocks assigned to groupID: skip HEAD lines (delete them).
+// For LinesDeleted blocks NOT assigned: keep HEAD lines (don't delete).
+//
+// For new files (empty commitLines): only include LinesAdded blocks assigned to groupID.
+func BuildStagedContent(
+	commitLines []string,
+	actualLines []string,
+	changeBlocks []gitutils.ChangeBlock,
+	blockInfos []*ChangeBlockInfo,
+	batch *CommitBatch,
+	filePath dt.RelFilepath,
+	groupID int,
+) []string {
+	var result []string
+	var commitIdx int // 0-based position in commitLines
+
+	// New file: commitLines is empty, just collect assigned additions per-line
+	if len(commitLines) == 0 {
+		for i, block := range changeBlocks {
+			var ba *BlockAssignment
+
+			if block.Type != gitutils.LinesAdded {
+				continue
+			}
+			if i >= len(blockInfos) {
+				continue
+			}
+			ba = batch.FindBlockAssignment(filePath, blockInfos[i].Checksum)
+			start := block.ActualRange.Start - 1 // Convert to 0-based
+			count := block.ActualRange.Count
+			for j := 0; j < count; j++ {
+				idx := start + j
+				if idx >= 0 && idx < len(actualLines) && blockAssignmentLineInGroup(ba, j, groupID) {
+					result = append(result, actualLines[idx])
+				}
+			}
+		}
+		return result
+	}
+
+	// Modified file: walk commitLines, applying/skipping blocks per-line
+	for i, block := range changeBlocks {
+		var ba *BlockAssignment
+
+		if i < len(blockInfos) {
+			ba = batch.FindBlockAssignment(filePath, blockInfos[i].Checksum)
+		}
+
+		switch block.Type {
+		case gitutils.LinesAdded:
+			// Added lines appear at a position in the actual file.
+			// In the commit (HEAD) version, they don't exist.
+			// The CommitRange.Start tells us where in the HEAD these lines would be inserted.
+			// Copy unchanged HEAD lines up to the insertion point.
+			insertAt := block.CommitRange.Start - 1 // 0-based position in HEAD
+			for commitIdx < insertAt && commitIdx < len(commitLines) {
+				result = append(result, commitLines[commitIdx])
+				commitIdx++
+			}
+			// Include only lines assigned to groupID
+			start := block.ActualRange.Start - 1
+			count := block.ActualRange.Count
+			for j := 0; j < count; j++ {
+				idx := start + j
+				if idx >= 0 && idx < len(actualLines) && blockAssignmentLineInGroup(ba, j, groupID) {
+					result = append(result, actualLines[idx])
+				}
+			}
+
+		case gitutils.LinesDeleted:
+			// Deleted lines exist in HEAD but not in actual.
+			// Copy unchanged HEAD lines up to the deletion point.
+			deleteAt := block.CommitRange.Start - 1 // 0-based position in HEAD
+			for commitIdx < deleteAt && commitIdx < len(commitLines) {
+				result = append(result, commitLines[commitIdx])
+				commitIdx++
+			}
+			// Delete only lines assigned to groupID; keep others
+			count := block.CommitRange.Count
+			for j := 0; j < count; j++ {
+				if blockAssignmentLineInGroup(ba, j, groupID) {
+					commitIdx++ // skip (delete) this line
+				} else {
+					if commitIdx < len(commitLines) {
+						result = append(result, commitLines[commitIdx])
+					}
+					commitIdx++
+				}
+			}
 		}
 	}
+
+	// Copy remaining unchanged lines after all blocks
+	for commitIdx < len(commitLines) {
+		result = append(result, commitLines[commitIdx])
+		commitIdx++
+	}
+
 	return result
 }
 
@@ -140,10 +220,10 @@ func (fbi *FileBlockInfo) GetDivergentGroups(treeGroupID int) []int {
 // 2. Parses it into structured ChangeBlocks (not Git hunks)
 // 3. Validates each block against saved assignments (if provided)
 // 4. Marks blocks as valid/invalid based on checksum matches
-// 5. Initializes LineGroupIDs from the saved assignment (if any)
 //
-// If savedAssignment is nil, all blocks are marked as valid with LineGroupIDs=nil (unassigned).
+// If savedAssignment is nil, all blocks are marked as valid (unassigned).
 // If savedAssignment is provided, blocks are validated against saved checksums.
+// Assignment data (LineGroupIDs) is stored in CommitBatch, not in ChangeBlockInfo.
 func LoadFileBlockInfo(
 	ctx context.Context,
 	repo *gitutils.Repo,
@@ -187,7 +267,6 @@ func LoadFileBlockInfo(
 		var blockChecksum string
 		var savedBlock *BlockAssignment
 		var isValid bool
-		var groupID int
 
 		blockChecksum = ComputeBlockChecksum(block, fileChanges)
 
@@ -195,16 +274,13 @@ func LoadFileBlockInfo(
 		savedBlock = savedBlocks[blockChecksum]
 		if savedBlock != nil {
 			isValid = true
-			groupID = savedBlock.GroupID
 		} else if savedAssignment == nil {
 			// No saved assignment - treat as valid and unassigned
 			isValid = true
-			groupID = 0
 		} else {
 			// Have saved assignment but this block's checksum doesn't match
 			// File has changed since last save
 			isValid = false
-			groupID = 0
 		}
 
 		blockInfo := &ChangeBlockInfo{
@@ -214,10 +290,6 @@ func LoadFileBlockInfo(
 			ActualRange: block.ActualRange,
 			Checksum:    blockChecksum,
 			IsValid:     isValid,
-		}
-		// If we have a saved group ID, initialize all lines to that group
-		if groupID != 0 {
-			blockInfo.SetAllLineGroupIDs(groupID)
 		}
 		info.Blocks = append(info.Blocks, blockInfo)
 	}
@@ -267,104 +339,3 @@ func ComputeBlockChecksum(block gitutils.ChangeBlock, changes *gitutils.FileChan
 // FileBlockAssignment is an alias for FileAssignment for clarity in LoadFileBlockInfo.
 // Both represent file block-level assignments to commit groups.
 type FileBlockAssignment = FileAssignment
-
-// ExtractBlockAssignments converts runtime fileBlocks back to alternative structure.
-// This is the reverse of LoadFileBlockInfo - it extracts the current assignments
-// from the UI state and converts them back to the data model format.
-func ExtractBlockAssignments(fileBlocks map[dt.RelFilepath]*FileBlockInfo) []*FileAssignment {
-	var assignments []*FileAssignment
-	var path dt.RelFilepath
-	var blockInfo *FileBlockInfo
-	var block *ChangeBlockInfo
-	var fileAssign *FileAssignment
-	var dominantGroupID int
-
-	assignments = make([]*FileAssignment, 0, len(fileBlocks))
-
-	for path, blockInfo = range fileBlocks {
-		fileAssign = &FileAssignment{
-			FilePath: path,
-			Checksum: blockInfo.FileChecksum,
-			Blocks:   make([]*BlockAssignment, 0, len(blockInfo.Blocks)),
-		}
-
-		for _, block = range blockInfo.Blocks {
-			// Get the dominant (most common) group ID for this block
-			dominantGroupID = block.GetDominantGroupID()
-			if dominantGroupID == 0 {
-				continue // Unassigned block, skip
-			}
-
-			fileAssign.Blocks = append(fileAssign.Blocks, &BlockAssignment{
-				Index:    block.Index,
-				Type:     block.Type.String(),
-				Checksum: block.Checksum,
-				GroupID:  dominantGroupID,
-			})
-		}
-
-		if len(fileAssign.Blocks) > 0 {
-			assignments = append(assignments, fileAssign)
-		}
-	}
-
-	return assignments
-}
-
-// GetAllGroupIDs returns all distinct non-zero group IDs that have assignments in this block.
-// This is useful for detecting when a file's blocks are assigned to different groups.
-func (cbi *ChangeBlockInfo) GetAllGroupIDs() []int {
-	if cbi.LineGroupIDs == nil || len(cbi.LineGroupIDs) == 0 {
-		return nil
-	}
-
-	seen := make(map[int]bool)
-	for _, gid := range cbi.LineGroupIDs {
-		if gid != 0 {
-			seen[gid] = true
-		}
-	}
-
-	result := make([]int, 0, len(seen))
-	for gid := range seen {
-		result = append(result, gid)
-	}
-	return result
-}
-
-// GetDominantGroupID returns the most common group ID in the block's LineGroupIDs.
-// Returns 0 if the block is unassigned or empty.
-func (cbi *ChangeBlockInfo) GetDominantGroupID() int {
-	var counts map[int]int
-	var gid int
-	var maxGID int
-	var maxCount int
-
-	if cbi.LineGroupIDs == nil || len(cbi.LineGroupIDs) == 0 {
-		return 0
-	}
-
-	counts = make(map[int]int)
-	for _, gid = range cbi.LineGroupIDs {
-		if gid == 0 {
-			continue // Skip unassigned
-		}
-		counts[gid]++
-	}
-
-	if len(counts) == 0 {
-		return 0
-	}
-
-	// Find the group ID with the highest count
-	maxGID = 0
-	maxCount = 0
-	for gid, count := range counts {
-		if count > maxCount {
-			maxGID = gid
-			maxCount = count
-		}
-	}
-
-	return maxGID
-}

@@ -50,8 +50,3 @@ func (m ModuleDirMap) DirPath() (dp dt.DirPath) {
 // ModuleMapByModulePath is an ordered map of modules by module path
 type ModuleMapByModulePath = *dtx.OrderedMap[ModulePath, *Module]
 
-// ModulesMapByModulePathByRepoDir maps repo directories to their module maps
-type ModulesMapByModulePathByRepoDir = map[RepoDir]ModuleMapByModulePath
-
-// RepoDirsByModuleDir maps module directories to their repo directories
-type RepoDirsByModuleDir = *dtx.OrderedMap[ModuleDir, RepoDir]

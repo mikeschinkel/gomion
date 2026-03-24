@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
@@ -57,9 +57,19 @@ type CondensedBlock struct {
 	IsTruncated   bool     // True if > 5 lines
 }
 
+// FileStatus indicates whether a file is new, deleted, or modified
+type FileStatus int
+
+const (
+	FileModified FileStatus = iota
+	FileNew
+	FileDeleted
+)
+
 // FileCondensedDiff holds condensed diffs for a file
 type FileCondensedDiff struct {
 	Path   dt.RelFilepath
+	Status FileStatus
 	Blocks []CondensedBlock
 }
 
@@ -94,6 +104,9 @@ type ContextInfoPaneModel struct {
 	// Focus state
 	focused bool
 
+	// Theming
+	palette GomionPalette
+
 	// Dimensions (content width, not including border/padding)
 	width  int
 	height int
@@ -102,11 +115,12 @@ type ContextInfoPaneModel struct {
 }
 
 // NewContextInfoPaneModel creates a new context info pane
-func NewContextInfoPaneModel(width, height int, logger *slog.Logger) ContextInfoPaneModel {
+func NewContextInfoPaneModel(width, height int, palette GomionPalette, logger *slog.Logger) ContextInfoPaneModel {
 	return ContextInfoPaneModel{
 		contentType:  ContentNone,
 		scrollOffset: 0,
 		focused:      false,
+		palette:      palette,
 		width:        width,
 		height:       height,
 		Logger:       logger,
@@ -288,21 +302,26 @@ func (m ContextInfoPaneModel) Update(msg tea.Msg) (ContextInfoPaneModel, tea.Cmd
 
 // View renders the context info pane content (without border - parent applies border)
 // View renders the context info pane content (without border - parent applies border)
-func (m ContextInfoPaneModel) View() string {
+// View implements tea.Model (FOLLOWS ClearPath)
+func (m ContextInfoPaneModel) View() (view tea.View) {
 	if m.width == 0 || m.height == 0 {
-		return ""
+		view = tea.NewView("")
+		goto end
 	}
 
 	switch m.contentType {
 	case ContentCommitGroup:
-		return m.viewCommitGroup()
+		view = tea.NewView(m.viewCommitGroup())
 	case ContentDirectory:
-		return m.viewDirectory()
+		view = tea.NewView(m.viewDirectory())
 	case ContentUnassigned:
-		return m.viewUnassigned()
+		view = tea.NewView(m.viewUnassigned())
 	default:
-		return m.viewEmpty()
+		view = tea.NewView(m.viewEmpty())
 	}
+
+end:
+	return view
 }
 
 // viewEmpty renders an empty state
@@ -319,7 +338,7 @@ func (m ContextInfoPaneModel) viewEmpty() string {
 }
 
 // viewCommitGroup renders the commit group context
-func (m *ContextInfoPaneModel) viewCommitGroup() string {
+func (m ContextInfoPaneModel) viewCommitGroup() string {
 	var lines []string
 
 	if m.groupContext == nil {
@@ -331,8 +350,9 @@ func (m *ContextInfoPaneModel) viewCommitGroup() string {
 	contentWidth := m.width - 1
 
 	// Title - use same color as tree view for this commit group
-	groupColor := CommitGroupColor(ctx.GroupID)
-	titleStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(groupColor))
+	colors := m.palette.App
+	sys := m.palette.System
+	titleStyle := colors.CommitGroupColor(ctx.GroupID).Foreground().Bold(true)
 	title := fmt.Sprintf("%d. %s", ctx.GroupID, ctx.GroupName)
 	lines = append(lines, " "+titleStyle.Render(title))
 	lines = append(lines, "")
@@ -343,9 +363,9 @@ func (m *ContextInfoPaneModel) viewCommitGroup() string {
 	lines = append(lines, " "+strings.Repeat("─", min(35, contentWidth)))
 
 	// Style for block details
-	blockDetailStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
-	addedStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("34"))   // Green
-	deletedStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("160")) // Red
+	blockDetailStyle := sys.TextMuted.Foreground()
+	addedStyle := sys.StatusSuccess.Foreground()
+	deletedStyle := sys.StatusError.Foreground()
 
 	divergentFileCount := 0
 	for _, file := range ctx.Files {
@@ -382,8 +402,7 @@ func (m *ContextInfoPaneModel) viewCommitGroup() string {
 			divergentFileCount++
 			var parts []string
 			for gid, lineCount := range file.DivergentGroups {
-				color := CommitGroupColor(gid)
-				colorStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(color))
+				colorStyle := colors.CommitGroupColor(gid).Foreground()
 				lineWord := "lines"
 				if lineCount == 1 {
 					lineWord = "line"
@@ -417,8 +436,8 @@ func (m *ContextInfoPaneModel) viewCommitGroup() string {
 	lines = append(lines, "")
 
 	// Total summary with styled numbers
-	textStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
-	numStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("46")) // Bright green
+	textStyle := sys.TextMuted.Foreground()
+	numStyle := sys.Accent.Foreground()
 
 	totalLine := " " + textStyle.Render("Total: ") +
 		numStyle.Render(fmt.Sprintf("%d", len(ctx.Files))) +
@@ -432,8 +451,8 @@ func (m *ContextInfoPaneModel) viewCommitGroup() string {
 	// Show warning if there are divergent files
 	if divergentFileCount > 0 {
 		lines = append(lines, "")
-		warningStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("208")) // Orange
-		keyStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(CyanColor)).Bold(true)
+		warningStyle := sys.StatusWarn.Foreground()
+		keyStyle := sys.AccentAlt.Foreground().Bold(true)
 		fileWord := "files have"
 		if divergentFileCount == 1 {
 			fileWord = "file has"
@@ -447,7 +466,7 @@ func (m *ContextInfoPaneModel) viewCommitGroup() string {
 	// Store content lines for scrolling and clamp offset to valid range
 	m.contentLines = lines
 	m.maxContentLines = len(lines) // Update to actual count for accurate scroll bounds
-	*m = m.ClampScrollOffset()
+	m = m.ClampScrollOffset()
 
 	// Apply scrolling and get visible lines
 	visibleLines := m.getVisibleLines(lines)
@@ -457,7 +476,7 @@ func (m *ContextInfoPaneModel) viewCommitGroup() string {
 }
 
 // viewDirectory renders the directory context with condensed diffs
-func (m *ContextInfoPaneModel) viewDirectory() string {
+func (m ContextInfoPaneModel) viewDirectory() string {
 	var lines []string
 
 	if m.directoryContext == nil {
@@ -467,15 +486,17 @@ func (m *ContextInfoPaneModel) viewDirectory() string {
 	ctx := m.directoryContext
 	contentWidth := m.width - 1
 
+	sys := m.palette.System
+
 	// Title
-	titleStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(CyanColor))
+	titleStyle := sys.AccentAlt.Foreground().Bold(true)
 	title := fmt.Sprintf("Directory: %s", ctx.DirPath)
 	lines = append(lines, " "+titleStyle.Render(title))
 	lines = append(lines, "")
 
 	// Summary with styled numbers
-	textStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
-	numStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("46"))
+	textStyle := sys.TextMuted.Foreground()
+	numStyle := sys.Accent.Foreground()
 	summary := " " + numStyle.Render(fmt.Sprintf("%d", ctx.TotalFiles)) +
 		textStyle.Render(" files, ") +
 		numStyle.Render(fmt.Sprintf("%d", ctx.TotalBlocks)) +
@@ -485,10 +506,21 @@ func (m *ContextInfoPaneModel) viewDirectory() string {
 
 	// File diffs
 	for _, fileDiff := range ctx.Files {
-		// File header
-		fileHeader := fmt.Sprintf("─── %s ", fileDiff.Path.Base())
+		// File header with status tag
+		var statusTag string
+		switch fileDiff.Status {
+		case FileNew:
+			statusTag = sys.Accent.Foreground().
+				Bold(true).
+				Render(" NEW")
+		case FileDeleted:
+			statusTag = sys.StatusError.Foreground().
+				Bold(true).
+				Render(" DELETED")
+		}
+		fileHeader := fmt.Sprintf("─── %s%s ", fileDiff.Path.Base(), statusTag)
 		fileHeader = fileHeader + strings.Repeat("─", max(0, contentWidth-ansi.StringWidth(fileHeader)))
-		lines = append(lines, " "+lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Render(fileHeader))
+		lines = append(lines, " "+sys.TextMuted.Render(fileHeader))
 
 		// Blocks
 		for _, block := range fileDiff.Blocks {
@@ -499,20 +531,33 @@ func (m *ContextInfoPaneModel) viewDirectory() string {
 			} else {
 				blockHeader = fmt.Sprintf("@@ -%d lines @@", block.LineCount)
 			}
-			lines = append(lines, " "+lipgloss.NewStyle().Foreground(lipgloss.Color("135")).Render(blockHeader))
+			lines = append(lines, " "+sys.AccentAlt.Render(blockHeader))
 
-			// Context before
+			// Context before (with tint for new/deleted files)
+			contextStyle := sys.Separator.Foreground()
+			if fileDiff.Status == FileNew {
+				contextStyle = contextStyle.Background(sys.TintPositive)
+			}
+			if fileDiff.Status == FileDeleted {
+				contextStyle = contextStyle.Background(sys.TintNegative)
+			}
 			for _, line := range block.ContextBefore {
 				contextLine := m.truncateLine("    "+line, contentWidth)
-				lines = append(lines, " "+lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render(contextLine))
+				lines = append(lines, " "+contextStyle.Render(contextLine))
 			}
 
-			// Changed lines
-			changeStyle := lipgloss.NewStyle()
+			// Changed lines (with tint for new/deleted files)
+			var changeStyle lipgloss.Style
 			if block.Type == "added" {
-				changeStyle = changeStyle.Foreground(lipgloss.Color("34"))
+				changeStyle = sys.StatusSuccess.Foreground()
 			} else {
-				changeStyle = changeStyle.Foreground(lipgloss.Color("160"))
+				changeStyle = sys.StatusError.Foreground()
+			}
+			if fileDiff.Status == FileNew {
+				changeStyle = changeStyle.Background(sys.TintPositive)
+			}
+			if fileDiff.Status == FileDeleted {
+				changeStyle = changeStyle.Background(sys.TintNegative)
 			}
 
 			prefix := " +"
@@ -526,13 +571,20 @@ func (m *ContextInfoPaneModel) viewDirectory() string {
 			}
 
 			if block.IsTruncated {
-				lines = append(lines, " "+lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Italic(true).Render("    ..."))
+				truncStyle := sys.Separator.Foreground().Italic(true)
+				if fileDiff.Status == FileNew {
+					truncStyle = truncStyle.Background(sys.TintPositive)
+				}
+				if fileDiff.Status == FileDeleted {
+					truncStyle = truncStyle.Background(sys.TintNegative)
+				}
+				lines = append(lines, " "+truncStyle.Render("    ..."))
 			}
 
-			// Context after
+			// Context after (with tint for new/deleted files)
 			for _, line := range block.ContextAfter {
 				contextLine := m.truncateLine("    "+line, contentWidth)
-				lines = append(lines, " "+lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render(contextLine))
+				lines = append(lines, " "+contextStyle.Render(contextLine))
 			}
 
 			lines = append(lines, "")
@@ -541,14 +593,14 @@ func (m *ContextInfoPaneModel) viewDirectory() string {
 
 	// Scroll hint if scrollable
 	if len(lines) > m.height {
-		scrollHint := lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render("[↑↓] scroll")
+		scrollHint := sys.Separator.Render("[↑↓] scroll")
 		lines = append(lines, " "+scrollHint)
 	}
 
 	// Store content lines for scrolling and clamp offset to valid range
 	m.contentLines = lines
 	m.maxContentLines = len(lines) // Update to actual count for accurate scroll bounds
-	*m = m.ClampScrollOffset()
+	m = m.ClampScrollOffset()
 
 	// Apply scrolling and get visible lines
 	visibleLines := m.getVisibleLines(lines)
@@ -557,7 +609,7 @@ func (m *ContextInfoPaneModel) viewDirectory() string {
 }
 
 // viewUnassigned renders the "Not Assigned" context
-func (m *ContextInfoPaneModel) viewUnassigned() string {
+func (m ContextInfoPaneModel) viewUnassigned() string {
 	var lines []string
 
 	if m.unassignedContext == nil {
@@ -567,22 +619,26 @@ func (m *ContextInfoPaneModel) viewUnassigned() string {
 	ctx := m.unassignedContext
 	contentWidth := m.width - 1
 
+	sys := m.palette.System
+
 	// Title
-	titleStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("208")) // Orange
+	titleStyle := sys.StatusWarn.Foreground().Bold(true)
 	lines = append(lines, " "+titleStyle.Render("Not Assigned"))
 	lines = append(lines, "")
 
 	// Summary with styled number
-	textStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
-	numStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("46"))
-	var fileWord string
+	textStyle := sys.TextMuted.Foreground()
+	numStyle := sys.Accent.Foreground()
+	var summary string
 	if ctx.FileCount == 1 {
-		fileWord = " file has"
+		summary = " " + textStyle.Render("There is ") +
+			numStyle.Render("1") +
+			textStyle.Render(" file not yet assigned to any commit")
 	} else {
-		fileWord = " files have"
+		summary = " " + textStyle.Render("There are ") +
+			numStyle.Render(fmt.Sprintf("%d", ctx.FileCount)) +
+			textStyle.Render(" files not yet assigned to any commit")
 	}
-	summary := " " + numStyle.Render(fmt.Sprintf("%d", ctx.FileCount)) +
-		textStyle.Render(fileWord+" not been assigned to any commit")
 	lines = append(lines, summary)
 	lines = append(lines, "")
 
@@ -591,14 +647,14 @@ func (m *ContextInfoPaneModel) viewUnassigned() string {
 	lines = append(lines, " "+helpHeader)
 	lines = append(lines, " "+strings.Repeat("─", min(35, contentWidth)))
 
-	helpStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
-	keyStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(CyanColor)).Bold(true)
+	helpStyle := sys.TextSecondary.Foreground()
+	keyStyle := sys.AccentAlt.Foreground().Bold(true)
 
 	lines = append(lines, " "+helpStyle.Render("• Navigate to a file and press ")+keyStyle.Render("Tab")+helpStyle.Render(" to focus"))
 	lines = append(lines, "   "+helpStyle.Render("the diff pane"))
 	lines = append(lines, " "+helpStyle.Render("• Use ")+keyStyle.Render("1-8")+helpStyle.Render(" keys to assign lines to groups"))
 	lines = append(lines, " "+helpStyle.Render("• Use ")+keyStyle.Render("Alt+1-8")+helpStyle.Render(" to assign entire blocks"))
-	lines = append(lines, " "+helpStyle.Render("• Press ")+keyStyle.Render("r")+helpStyle.Render(" to get AI recommendations"))
+	lines = append(lines, " "+helpStyle.Render("• Press ")+keyStyle.Render("a")+helpStyle.Render(" to get AI recommendations"))
 	lines = append(lines, "")
 
 	// Unassigned files section
@@ -606,8 +662,8 @@ func (m *ContextInfoPaneModel) viewUnassigned() string {
 	lines = append(lines, " "+filesHeader)
 	lines = append(lines, " "+strings.Repeat("─", min(35, contentWidth)))
 
-	addedStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("34"))
-	deletedStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("160"))
+	addedStyle := sys.StatusSuccess.Foreground()
+	deletedStyle := sys.StatusError.Foreground()
 
 	for _, file := range ctx.Files {
 		// File name with change summary (singular/plural)
@@ -659,7 +715,7 @@ func (m *ContextInfoPaneModel) viewUnassigned() string {
 	// Store content lines for scrolling and clamp offset to valid range
 	m.contentLines = lines
 	m.maxContentLines = len(lines) // Update to actual count for accurate scroll bounds
-	*m = m.ClampScrollOffset()
+	m = m.ClampScrollOffset()
 
 	// Apply scrolling and get visible lines
 	visibleLines := m.getVisibleLines(lines)
@@ -788,8 +844,19 @@ func BuildFileSummary(changes *gitutils.FileChanges) FileChangeSummary {
 
 // BuildCondensedDiff creates a FileCondensedDiff from file changes
 func BuildCondensedDiff(changes *gitutils.FileChanges) FileCondensedDiff {
+	var status FileStatus
+	switch {
+	case len(changes.CommitLines) == 0 && len(changes.ActualLines) > 0:
+		status = FileNew
+	case len(changes.CommitLines) > 0 && len(changes.ActualLines) == 0:
+		status = FileDeleted
+	default:
+		status = FileModified
+	}
+
 	result := FileCondensedDiff{
 		Path:   changes.Path,
+		Status: status,
 		Blocks: make([]CondensedBlock, 0, len(changes.ChangeBlocks)),
 	}
 

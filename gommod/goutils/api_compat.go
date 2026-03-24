@@ -18,7 +18,7 @@ type APIChange struct {
 
 // APICompatResult contains API compatibility analysis results
 type APICompatResult struct {
-	Verdict         VerdictType
+	Verdict         FindingType
 	BaselineTag     string
 	BreakingChanges []APIChange
 	Additions       []APIChange
@@ -29,7 +29,7 @@ type APICompatResult struct {
 func AnalyzeAPICompatibility(ctx context.Context, baseline, staged dt.DirPath) (result APICompatResult, err error) {
 	// For now, return a skeleton result
 	result = APICompatResult{
-		Verdict:         VerdictUnknown,
+		Verdict:         FindingUnknown,
 		BaselineTag:     "",
 		BreakingChanges: []APIChange{},
 		Additions:       []APIChange{},
@@ -104,9 +104,9 @@ func (r APICompatResult) formatAsANSI() string {
 	}
 
 	verdictColor := yellow
-	if r.Verdict == VerdictBreaking {
+	if r.Verdict == FindingBreaking {
 		verdictColor = red
-	} else if r.Verdict == VerdictLikelyCompatible {
+	} else if r.Verdict == FindingLikelyCompatible {
 		verdictColor = green
 	}
 	dtx.Fprintf(&b, "Verdict: %s%s%s\n\n", verdictColor, r.Verdict, reset)

@@ -7,9 +7,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mikeschinkel/go-cfgstore"
 	"github.com/mikeschinkel/go-cliutil"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/gomion/gommod/gomcfg"
+	"github.com/mikeschinkel/gomion/gommod/gomion"
 	"github.com/mikeschinkel/gomion/gommod/goutils"
 )
 
@@ -110,6 +112,15 @@ func (c *VerifyCmd) Handle() (err error) {
 	var testFlags []string
 	var lintVersion string
 	var modulePath string
+	var canaryDir dt.DirPath
+	var configDir dt.DirPath
+	var cdErr error
+
+	// Resolve canary dir for pre-flight build cache check (non-fatal)
+	configDir, cdErr = cfgstore.CLIConfigDir(gomion.ConfigSlug)
+	if cdErr == nil {
+		canaryDir = dt.DirPathJoin(configDir, "canary")
+	}
 
 	moduleDir, err = dt.ParseDirPath(*verifyOpts.dir)
 	if err != nil {
@@ -122,7 +133,7 @@ func (c *VerifyCmd) Handle() (err error) {
 		goto end
 	}
 
-	ctx = context.Background()
+	ctx = c.CmdRunnerArgs.Context
 
 	// Load repo config (nil config is valid - means no config file)
 	repoConfig, err = gomcfg.LoadRepoConfigV1(ctx, moduleDir)
@@ -180,6 +191,7 @@ func (c *VerifyCmd) Handle() (err error) {
 		LintTimeout: lintTimeout,
 		TestFlags:   testFlags,
 		LintVersion: lintVersion,
+		CanaryDir:   canaryDir,
 		Ctx:         ctx,
 		OnProgress: func(r goutils.ToolResult) {
 			if !*verifyOpts.jsonOut {

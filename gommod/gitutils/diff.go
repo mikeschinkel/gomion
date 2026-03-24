@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/mikeschinkel/go-diffutils"
 	"github.com/mikeschinkel/go-dt"
 )
 
@@ -91,7 +92,8 @@ func (r *Repo) GetDiff(ctx context.Context, relPath dt.RelFilepath) (fileDiff *F
 
 	actualContent, err = dt.FilepathJoin(r.Root, relPath).ReadFile()
 	if err != nil {
-		goto end
+		actualContent = nil
+		err = nil // File may not exist on disk (deleted file)
 	}
 
 	commitLines = []string{}
@@ -129,6 +131,11 @@ func (r *Repo) GetDiff(ctx context.Context, relPath dt.RelFilepath) (fileDiff *F
 end:
 	if fileDiff == nil && err == nil {
 		fileDiff = NewFileDiff(relPath)
+	}
+	// Ensure lines are set even when there are no hunks (e.g., new/untracked files)
+	if fileDiff != nil && fileDiff.OldLines == nil {
+		fileDiff.OldLines = commitLines
+		fileDiff.NewLines = actualLines
 	}
 	return fileDiff, err
 }
@@ -170,6 +177,28 @@ type LineRange struct {
 	Count int // Number of lines in the range
 }
 
+// ToDiffContent converts FileChanges to diffutils.DiffContent for use with
+// teadiffview.SplitDiffModel and other go-diffutils consumers.
+func (fc *FileChanges) ToDiffContent() *diffutils.DiffContent {
+	if fc == nil {
+		return nil
+	}
+	changes := make([]diffutils.DiffChange, len(fc.ChangeBlocks))
+	for i, block := range fc.ChangeBlocks {
+		changes[i] = diffutils.DiffChange{
+			Type:     diffutils.ChangeType(block.Type),
+			OldRange: diffutils.LineRange{Start: block.CommitRange.Start, Count: block.CommitRange.Count},
+			NewRange: diffutils.LineRange{Start: block.ActualRange.Start, Count: block.ActualRange.Count},
+		}
+	}
+	return &diffutils.DiffContent{
+		OldLines: fc.CommitLines,
+		NewLines: fc.ActualLines,
+		Changes:  changes,
+		Label:    string(fc.Path),
+	}
+}
+
 func (ct BlockChangeType) String() string {
 	switch ct {
 	case LinesAdded:
@@ -195,6 +224,15 @@ func (r *Repo) GetFileChanges(ctx context.Context, relPath dt.RelFilepath) (chan
 
 	// Extract change blocks from hunks
 	changes = extractChangeBlocks(fileDiff)
+
+	// For new/untracked files with no hunks, synthesize all-added block
+	if len(changes.ChangeBlocks) == 0 && len(changes.ActualLines) > 0 {
+		changes.ChangeBlocks = append(changes.ChangeBlocks, ChangeBlock{
+			Type:        LinesAdded,
+			CommitRange: LineRange{Start: 1, Count: 0},
+			ActualRange: LineRange{Start: 1, Count: len(changes.ActualLines)},
+		})
+	}
 
 end:
 	return changes, err

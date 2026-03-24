@@ -60,7 +60,7 @@ func (fs PlanFilesetV1) AddFiles(files gomion.FilesIntentMap) PlanFilesetV1 {
 	// Now sort and dedup them
 	for index := range fs.Intents {
 		slices.Sort(fs.Intents[index].Files)
-		slices.Compact(fs.Intents[index].Files)
+		fs.Intents[index].Files = slices.Compact(fs.Intents[index].Files)
 	}
 	return fs
 }

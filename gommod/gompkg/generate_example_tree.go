@@ -9,7 +9,7 @@ import (
 
 	"github.com/mikeschinkel/go-cliutil"
 	"github.com/mikeschinkel/go-dt"
-	"github.com/mikeschinkel/gomion/gommod/bubbledep"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 )
 
 type GenerateExampleTreeArgs struct {
@@ -21,13 +21,13 @@ type GenerateExampleTreeArgs struct {
 	Writer      cliutil.Writer // Optional writer
 }
 
-// GenerateExampleTree generates Go code for building a bubbledep.Tree from a repo
+// GenerateExampleTree generates Go code for building a *teatree.Node[gompkg.GomionNodeData] from a repo
 func GenerateExampleTree(ctx context.Context, args GenerateExampleTreeArgs) (err error) {
-	var tree *bubbledep.Tree
+	var root *teatree.Node[GomionNodeData]
 	var code string
 
 	// Build the dependency tree
-	tree, err = BuildDependencyTree(ctx, args.RepoPath, &BuildDependencyTreeArgs{
+	root, err = BuildDependencyTree(ctx, args.RepoPath, &BuildDependencyTreeArgs{
 		RepoDirs: args.RepoDirs,
 		Logger:   args.Logger,
 		Writer:   args.Writer,
@@ -37,7 +37,7 @@ func GenerateExampleTree(ctx context.Context, args GenerateExampleTreeArgs) (err
 	}
 
 	// Generate Go code
-	code, err = generateTreeCode(tree, args.PackageName)
+	code, err = generateTreeCode(root, args.PackageName)
 	if err != nil {
 		goto end
 	}
@@ -53,10 +53,10 @@ end:
 }
 
 // generateTreeCode generates the Go source code for the tree
-func generateTreeCode(tree *bubbledep.Tree, pkgName string) (code string, err error) {
+func generateTreeCode(root *teatree.Node[GomionNodeData], pkgName string) (code string, err error) {
 	var builder strings.Builder
-	var nodeVars map[bubbledep.Node]string
-	var visited map[bubbledep.Node]bool
+	var nodeVars map[*teatree.Node[GomionNodeData]]string
+	var visited map[*teatree.Node[GomionNodeData]]bool
 	var nameUsage map[string]int
 	var rootVar string
 
@@ -65,34 +65,34 @@ func generateTreeCode(tree *bubbledep.Tree, pkgName string) (code string, err er
 	builder.WriteString(fmt.Sprintf("package %s\n\n", pkgName))
 	builder.WriteString("import (\n")
 	builder.WriteString("\t\"github.com/mikeschinkel/go-dt\"\n")
-	builder.WriteString("\t\"github.com/mikeschinkel/gomion/gommod/bubbledep\"\n")
+	builder.WriteString("\t\"github.com/mikeschinkel/go-tealeaves/teatree\"\n")
 	builder.WriteString("\t\"github.com/mikeschinkel/gomion/gommod/gompkg\"\n")
 	builder.WriteString("\t\"github.com/mikeschinkel/gomion/gommod/goutils\"\n")
 	builder.WriteString(")\n\n")
 
 	// Generate ExampleTree function
-	builder.WriteString("func ExampleTree() *bubbledep.Tree {\n")
+	builder.WriteString("func ExampleTree() *teatree.Node[gompkg.GomionNodeData] {\n")
 	builder.WriteString("\treturn exampleTree\n")
-	builder.WriteString("}\n")
+	builder.WriteString("}\n\n")
 
 	// Generate package-level variable
-	builder.WriteString("var exampleTree *bubbledep.Tree\n\n")
+	builder.WriteString("var exampleTree *teatree.Node[gompkg.GomionNodeData]\n\n")
 
 	// Start init function
 	builder.WriteString("func init() {\n")
 
 	// Generate node variables
-	nodeVars = make(map[bubbledep.Node]string)
-	visited = make(map[bubbledep.Node]bool)
+	nodeVars = make(map[*teatree.Node[GomionNodeData]]string)
+	visited = make(map[*teatree.Node[GomionNodeData]]bool)
 	nameUsage = make(map[string]int)
-	err = generateNodeDeclarations(tree.Node, &builder, nodeVars, nameUsage, visited)
+	err = generateNodeDeclarations(root, &builder, nodeVars, nameUsage, visited)
 	if err != nil {
 		goto end
 	}
 
 	// Generate assignment to exampleTree
-	rootVar = nodeVars[tree.Node]
-	builder.WriteString(fmt.Sprintf("\n\texampleTree = bubbledep.NewTree(%s)\n", rootVar))
+	rootVar = nodeVars[root]
+	builder.WriteString(fmt.Sprintf("\n\texampleTree = %s\n", rootVar))
 	builder.WriteString("}\n")
 
 	code = builder.String()
@@ -102,14 +102,15 @@ end:
 }
 
 // generateNodeDeclarations recursively generates variable declarations for nodes
-func generateNodeDeclarations(node bubbledep.Node, builder *strings.Builder, nodeVars map[bubbledep.Node]string, nameUsage map[string]int, visited map[bubbledep.Node]bool) (err error) {
+func generateNodeDeclarations(node *teatree.Node[GomionNodeData], builder *strings.Builder, nodeVars map[*teatree.Node[GomionNodeData]]string, nameUsage map[string]int, visited map[*teatree.Node[GomionNodeData]]bool) (err error) {
 	var varName string
 	var ok bool
-	var dep bubbledep.Node
-	var dependencies []bubbledep.Node
+	var child *teatree.Node[GomionNodeData]
+	var children []*teatree.Node[GomionNodeData]
 	var displayName string
-	var moduleNode *ModuleNode
-	var repoNode *RepoNode
+	var iface GomionNodeData
+	var moduleData *ModuleNodeData
+	var repoData *RepoNodeData
 
 	// Check if already processed
 	_, ok = nodeVars[node]
@@ -125,90 +126,62 @@ func generateNodeDeclarations(node bubbledep.Node, builder *strings.Builder, nod
 	// Mark as being processed to detect cycles
 	visited[node] = true
 
-	// Process dependencies first (post-order)
-	dependencies = node.Dependencies()
-	for _, dep = range dependencies {
-		err = generateNodeDeclarations(dep, builder, nodeVars, nameUsage, visited)
+	// Process children first (post-order)
+	children = node.Children()
+	for _, child = range children {
+		err = generateNodeDeclarations(child, builder, nodeVars, nameUsage, visited)
 		if err != nil {
 			goto end
 		}
 	}
 
-	// Generate mnemonic variable name based on node type
-	moduleNode, ok = node.(*ModuleNode)
+	// Determine node type and generate code
+	iface = *node.Data()
+	moduleData, ok = iface.(*ModuleNodeData)
 	if ok {
-		varName = generateModuleVarName(moduleNode, nameUsage)
-	} else {
-		repoNode, ok = node.(*RepoNode)
-		if ok {
-			varName = generateRepoVarName(repoNode, nameUsage)
-		} else {
-			err = fmt.Errorf("unsupported node type: %T", node)
-			goto end
-		}
-	}
-	nodeVars[node] = varName
+		varName = generateModuleVarName(moduleData, nameUsage)
+		nodeVars[node] = varName
+		displayName = node.Name()
 
-	// Get display name
-	displayName = node.DisplayName()
-
-	// Check node type to generate appropriate constructor call
-	moduleNode, ok = node.(*ModuleNode)
-	if ok {
-		// Generate NewModuleNode call with 4 params: modulePath, moduleDir, repoRoot, args
 		builder.WriteString(fmt.Sprintf("\t%s := gompkg.NewModuleNode(\n", varName))
-		builder.WriteString(fmt.Sprintf("\t\tgoutils.ModulePath(%q),\n", moduleNode.ModulePath))
-		builder.WriteString(fmt.Sprintf("\t\tdt.DirPath(%q),\n", moduleNode.ModuleDir))
-		builder.WriteString(fmt.Sprintf("\t\tdt.DirPath(%q),\n", moduleNode.RepoRoot))
-		builder.WriteString("\t\t&gompkg.ModuleNodeArgs{\n")
-		builder.WriteString(fmt.Sprintf("\t\t\tDisplayName: %q,\n", displayName))
+		builder.WriteString(fmt.Sprintf("\t\tgoutils.ModulePath(%q),\n", moduleData.ModulePath))
+		builder.WriteString(fmt.Sprintf("\t\tdt.DirPath(%q),\n", moduleData.ModuleDir))
+		builder.WriteString(fmt.Sprintf("\t\tdt.DirPath(%q),\n", moduleData.RepoRoot))
+		builder.WriteString(fmt.Sprintf("\t\t%q,\n", displayName))
+		builder.WriteString("\t)\n")
 
-		// Generate dependencies field in args
-		if len(dependencies) > 0 {
-			builder.WriteString("\t\t\tDependencies: []bubbledep.Node{\n")
-			for _, dep := range dependencies {
-				depVar, ok := nodeVars[dep]
-				if !ok {
-					// Dependency was skipped (circular reference), skip it in output too
-					continue
-				}
-				builder.WriteString(fmt.Sprintf("\t\t\t\t%s,\n", depVar))
+		for _, child = range children {
+			depVar, depOK := nodeVars[child]
+			if !depOK {
+				// Dependency was skipped (circular reference), skip it in output too
+				continue
 			}
-			builder.WriteString("\t\t\t},\n")
+			builder.WriteString(fmt.Sprintf("\t%s.AddChild(%s)\n", varName, depVar))
 		}
-
-		builder.WriteString("\t\t},\n")
-		builder.WriteString("\t)\n\n")
-	} else {
-		repoNode, ok = node.(*RepoNode)
-		if ok {
-			// Generate NewRepoNode call
-			builder.WriteString(fmt.Sprintf("\t%s := gompkg.NewRepoNode(\n", varName))
-			builder.WriteString(fmt.Sprintf("\t\t%q,\n", displayName))
-			builder.WriteString(fmt.Sprintf("\t\t%q,\n", repoNode.URL))
-
-			// Generate dependencies array for RepoNode
-			if len(dependencies) > 0 {
-				builder.WriteString("\t\t[]bubbledep.Node{\n")
-				for _, dep := range dependencies {
-					depVar, ok := nodeVars[dep]
-					if !ok {
-						// Dependency was skipped (circular reference), skip it in output too
-						continue
-					}
-					builder.WriteString(fmt.Sprintf("\t\t\t%s,\n", depVar))
-				}
-				builder.WriteString("\t\t},\n")
-				builder.WriteString("\t)\n\n")
-			} else {
-				builder.WriteString("\t\tnil,\n")
-				builder.WriteString("\t)\n\n")
-			}
-		} else {
-			err = fmt.Errorf("unsupported node type: %T", node)
-			goto end
-		}
+		builder.WriteString("\n")
+		goto end
 	}
+
+	repoData, ok = iface.(*RepoNodeData)
+	if ok {
+		varName = generateRepoVarName(repoData, nameUsage)
+		nodeVars[node] = varName
+		displayName = node.Name()
+
+		builder.WriteString(fmt.Sprintf("\t%s := gompkg.NewRepoNode(%q, dt.URL(%q))\n", varName, displayName, repoData.URL))
+
+		for _, child = range children {
+			depVar, depOK := nodeVars[child]
+			if !depOK {
+				continue
+			}
+			builder.WriteString(fmt.Sprintf("\t%s.AddChild(%s)\n", varName, depVar))
+		}
+		builder.WriteString("\n")
+		goto end
+	}
+
+	err = fmt.Errorf("unsupported node data type: %T", iface)
 
 end:
 	return err
@@ -217,9 +190,9 @@ end:
 // generateModuleVarName creates a mnemonic variable name for a module node
 // Takes last segment of module path, strips "go-" prefix, strips dashes, adds "Module"
 // Handles duplicates by appending numbers
-func generateModuleVarName(node *ModuleNode, nameUsage map[string]int) string {
+func generateModuleVarName(data *ModuleNodeData, nameUsage map[string]int) string {
 	// Get last segment of module path
-	path := string(node.ModulePath)
+	path := string(data.ModulePath)
 	parts := strings.Split(path, "/")
 	lastSegment := parts[len(parts)-1]
 
@@ -243,8 +216,8 @@ func generateModuleVarName(node *ModuleNode, nameUsage map[string]int) string {
 // generateRepoVarName creates a mnemonic variable name for a repo node
 // Extracts org from git URL, proper cases it, adds "Repo"
 // Format: <org><reponame>Repo (e.g., xmluiorgCliRepo)
-func generateRepoVarName(node *RepoNode, nameUsage map[string]int) string {
-	url := string(node.URL)
+func generateRepoVarName(data *RepoNodeData, nameUsage map[string]int) string {
+	url := string(data.URL)
 
 	// Extract org and repo from git URL
 	// Format: git@github.com:org/repo.git or https://github.com/org/repo

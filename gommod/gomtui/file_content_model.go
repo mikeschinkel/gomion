@@ -3,9 +3,9 @@ package gomtui
 import (
 	"log/slog"
 
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/mikeschinkel/gomion/gommod/bubbletree"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 )
 
 // FileContentModel wraps viewport for displaying file content
@@ -19,7 +19,7 @@ type FileContentModel struct {
 
 // NewFileContentModel creates a new file content model
 func NewFileContentModel(width, height int, lgr *slog.Logger) FileContentModel {
-	vp := viewport.New(width, height)
+	vp := viewport.New(viewport.WithWidth(width), viewport.WithHeight(height))
 	return FileContentModel{
 		viewport: vp,
 		width:    width,
@@ -41,34 +41,34 @@ func (m FileContentModel) Update(msg tea.Msg) (FileContentModel, tea.Cmd) {
 }
 
 // View renders the content
-func (m FileContentModel) View() string {
-	return m.viewport.View()
+func (m FileContentModel) View() tea.View {
+	return tea.NewView(m.viewport.View())
 }
 
 // SetContent updates the displayed content and sets scroll position
 func (m FileContentModel) SetContent(content string, yOffset int) FileContentModel {
 	m.content = content
 	m.viewport.SetContent(content)
-	m.viewport.YOffset = yOffset
+	m.viewport.SetYOffset(yOffset)
 	return m
 }
 
-// SetFile updates the displayed content and sets scroll position from a bubbletree.File
-func (m FileContentModel) SetFile(file *bubbletree.File) FileContentModel {
+// SetFile updates the displayed content and sets scroll position from a teatree.File
+func (m FileContentModel) SetFile(file *teatree.File) FileContentModel {
 	m.content = file.Content()
 	m.viewport.SetContent(m.content)
-	m.viewport.YOffset = file.YOffset
+	m.viewport.SetYOffset(file.YOffset)
 	return m
 }
 
 // YOffset returns the current scroll position
 func (m FileContentModel) YOffset() int {
-	return m.viewport.YOffset
+	return m.viewport.YOffset()
 }
 
 // SetYOffset sets the scroll position
 func (m FileContentModel) SetYOffset(yOffset int) FileContentModel {
-	m.viewport.YOffset = yOffset
+	m.viewport.SetYOffset(yOffset)
 	return m
 }
 
@@ -76,7 +76,7 @@ func (m FileContentModel) SetYOffset(yOffset int) FileContentModel {
 func (m FileContentModel) SetSize(width, height int) FileContentModel {
 	m.width = width
 	m.height = height
-	m.viewport.Width = width
-	m.viewport.Height = height
+	m.viewport.SetWidth(width)
+	m.viewport.SetHeight(height)
 	return m
 }

@@ -67,7 +67,7 @@ func (c *CommitCmd) Handle() (err error) {
 		goto end
 	}
 	// Run TUI with remaining args
-	err = tui.Run(modDir)
+	err = tui.Run(c.CmdRunnerArgs.Context, modDir)
 end:
 	return err
 }

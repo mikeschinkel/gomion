@@ -3,10 +3,11 @@ package gomtui
 import (
 	"context"
 	"fmt"
+	"image/color"
 	"os"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
 )
@@ -37,14 +38,15 @@ end:
 // ============================================================================
 
 // loadGitStatus loads git status for a repository
-func loadGitStatus(userRepo *gitutils.Repo) (gitutils.FilesMap, error) {
-	return userRepo.FilesMap(context.Background(), &gitutils.StatusArgs{
+func loadGitStatus(ctx context.Context, userRepo *gitutils.Repo) (gitutils.FilesMap, error) {
+	return userRepo.FilesMap(ctx, &gitutils.StatusArgs{
 		HumanReadable: false,
 	})
 }
 
-// loadFileContent loads file content with size checking and truncation
-func loadFileContent(repoRoot dt.DirPath, relPath dt.RelFilepath) (content string, yOffset int, err error) {
+// loadFileContent loads file content with size checking and truncation.
+// warningColor is used for the large-file warning header.
+func loadFileContent(repoRoot dt.DirPath, relPath dt.RelFilepath, warningColor color.Color) (content string, yOffset int, err error) {
 	var info os.FileInfo
 	var fp dt.Filepath
 
@@ -78,9 +80,9 @@ func loadFileContent(repoRoot dt.DirPath, relPath dt.RelFilepath) (content strin
 		if err != nil {
 			goto end
 		}
-		// Prepend red warning header
+		// Prepend warning header
 		warning := lipgloss.NewStyle().
-			Foreground(lipgloss.Color(RedColor)).
+			Foreground(warningColor).
 			Bold(true).
 			Render(fmt.Sprintf("⚠ LARGE FILE: %d KB (showing first 128 KB only)\n\n", info.Size()/1024))
 		content = warning + content + "\n\n[... truncated ...]"

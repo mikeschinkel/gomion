@@ -250,3 +250,36 @@ func StageFiles(moduleDir dt.DirPath, paths ...string) (err error) {
 end:
 	return err
 }
+
+// StageFileContent stages specific content for a file using git plumbing commands.
+// This enables partial staging where only selected change blocks are committed.
+// Uses git hash-object to create a blob, then git update-index to stage it.
+func StageFileContent(moduleDir dt.DirPath, relPath string, content []byte) (err error) {
+	var cmd *exec.Cmd
+	var hashOut []byte
+	var blobHash string
+
+	// Step 1: Write content to git object store
+	cmd = exec.Command("git", "hash-object", "-w", "--stdin")
+	cmd.Dir = string(moduleDir)
+	cmd.Stdin = bytes.NewReader(content)
+	hashOut, err = cmd.Output()
+	if err != nil {
+		err = NewErr(ErrStageFileContent, "step", "hash-object", "path", relPath, err)
+		goto end
+	}
+
+	blobHash = strings.TrimSpace(string(hashOut))
+
+	// Step 2: Update index to stage the blob at the given path
+	cmd = exec.Command("git", "update-index", "--add", "--cacheinfo", "100644,"+blobHash+","+relPath)
+	cmd.Dir = string(moduleDir)
+	err = cmd.Run()
+	if err != nil {
+		err = NewErr(ErrStageFileContent, "step", "update-index", "path", relPath, err)
+		goto end
+	}
+
+end:
+	return err
+}

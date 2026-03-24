@@ -1,8 +1,10 @@
-.PHONY: help test test-all lint build install clean fmt vet tidy ci ensure-valid work-sync checkpoint
+.PHONY: help test test-all lint build install clean fmt vet tidy ci ensure-valid work-sync checkpoint backup-cache restore-cache clear-cache-backup
 
 LINTER = "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.6.2"
 BINARY_NAME = gomion
 INSTALL_PATH = /usr/local/bin
+GOCACHE_DIR := $(shell go env GOCACHE)
+CACHE_BACKUP := /tmp/go-cache-backup.tar.gz
 
 # Default target
 help:
@@ -23,6 +25,9 @@ help:
 	@echo "  make ensure-valid - Run quality checks (tidy, test, lint, vet)"
 	@echo "  make checkpoint   - Create checkpoint branch and reset main (saves work)"
 	@echo "                      Use TAG=name to add suffix: checkpoint-<timestamp>-<tag>"
+	@echo "  make backup-cache     - Backup Go build cache (for testing version mismatch)"
+	@echo "  make restore-cache    - Restore Go build cache from backup"
+	@echo "  make clear-cache-backup - Remove the cache backup file"
 
 # Go environment (requires jsonv2 experiment)
 GOEXPERIMENT ?= jsonv2
@@ -120,3 +125,28 @@ checkpoint:
 		git switch -c $$BRANCH 2>&1 | sed 's/Switched to a //'
 	@git switch main  > /dev/null 2>&1
 	@git reset --soft HEAD^ > /dev/null
+
+# Backup Go build cache (for reproducing version mismatch issues)
+backup-cache:
+	@if [ -f "$(CACHE_BACKUP)" ]; then \
+		echo "Error: $(CACHE_BACKUP) already exists. Run 'make clear-cache-backup' first."; \
+		exit 1; \
+	fi
+	@tar czf "$(CACHE_BACKUP)" -C "$(GOCACHE_DIR)" .
+	@echo "Go build cache backed up to $(CACHE_BACKUP)"
+
+# Restore Go build cache from backup
+restore-cache:
+	@if [ ! -f "$(CACHE_BACKUP)" ]; then \
+		echo "Error: $(CACHE_BACKUP) not found. Run 'make backup-cache' first."; \
+		exit 1; \
+	fi
+	@go clean -cache
+	@mkdir -p "$(GOCACHE_DIR)"
+	@tar xzf "$(CACHE_BACKUP)" -C "$(GOCACHE_DIR)"
+	@echo "Go build cache restored from $(CACHE_BACKUP)"
+
+# Remove the cache backup file
+clear-cache-backup:
+	@rm -f "$(CACHE_BACKUP)"
+	@echo "Removed $(CACHE_BACKUP)"

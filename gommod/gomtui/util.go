@@ -5,21 +5,12 @@ import (
 	"log/slog"
 	"strconv"
 
-	"github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbletea/v2"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 )
 
-var lipglossStyle = lipgloss.NewStyle()
-
-func styleWithRGBColor(color RGBColor) lipgloss.Style {
-	return lipglossStyle.Foreground(lipgloss.Color(color))
-}
-func renderRGBColor[T ~string](content T, color RGBColor) string {
-	return styleWithRGBColor(color).Render(string(content))
-}
-
 func teaMsgAttrs(msg tea.Msg) (attr slog.Attr) {
-	km, ok := msg.(tea.KeyMsg)
+	km, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		attr = slog.String("msg_type", fmt.Sprintf("%T", msg))
 		goto end
@@ -27,6 +18,14 @@ func teaMsgAttrs(msg tea.Msg) (attr slog.Attr) {
 	attr = slog.String("key_msg", km.String())
 end:
 	return attr
+}
+
+// clearScreenCmd forces a full terminal repaint. Bubble Tea v2's differential
+// renderer does not fully clear stale content when transitioning between views
+// with different widths. Batch this with any view transition (drill down/up,
+// breadcrumb navigation) to prevent stale border/content artifacts.
+func clearScreenCmd() tea.Msg {
+	return tea.ClearScreen()
 }
 
 func appendCmd(cmds []tea.Cmd, cmd tea.Cmd) []tea.Cmd {
@@ -40,6 +39,37 @@ func appendCmd(cmds []tea.Cmd, cmd tea.Cmd) []tea.Cmd {
 	cmds = append(cmds, cmd)
 end:
 	return cmds
+}
+
+// expandUntilFilesVisible recursively expands directory nodes until leaf
+// (file) nodes become visible. At each node: if all children are directories,
+// expand and recurse. If any child is a leaf, expand this node (making files
+// visible) but stop — don't recurse into sibling directories at this level.
+func expandUntilFilesVisible[T any](node *teatree.Node[T]) {
+	if !node.HasChildren() {
+		return
+	}
+
+	// Check if any child is a leaf (file)
+	hasLeaf := false
+	for _, child := range node.Children() {
+		if !child.HasChildren() {
+			hasLeaf = true
+			break
+		}
+	}
+
+	node.SetExpanded(true)
+
+	if hasLeaf {
+		// Files visible at this level — stop recursing
+		return
+	}
+
+	// All children are directories — recurse into each
+	for _, child := range node.Children() {
+		expandUntilFilesVisible(child)
+	}
 }
 
 // toWords converts integers 0..1000 into English words in Title Case.
