@@ -7,7 +7,7 @@ import (
 
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-dt/dtx"
-	"github.com/mikeschinkel/gomion/gommod/bubbletree"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 )
 
 const (
@@ -31,10 +31,10 @@ func ValidIntents() []FileIntent {
 
 var ErrInvalidFileIntent = errors.New("invalid file intent")
 
-type SafeFilesObjectMap = dtx.SafeMap[dt.RelFilepath, *bubbletree.File]
+type SafeFilesObjectMap = dtx.SafeMap[dt.RelFilepath, *teatree.File]
 
 func NewSafeFilesObjectMap(cap int) *SafeFilesObjectMap {
-	return dtx.NewSafeMap[dt.RelFilepath, *bubbletree.File](cap)
+	return dtx.NewSafeMap[dt.RelFilepath, *teatree.File](cap)
 }
 
 type SafeFilesIntentMap = dtx.SafeMap[dt.RelFilepath, FileIntent]

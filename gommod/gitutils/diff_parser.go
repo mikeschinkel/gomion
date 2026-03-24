@@ -39,11 +39,11 @@ type FileDiff struct {
 
 func NewFileDiff(path dt.RelFilepath) *FileDiff {
 	return &FileDiff{
-		OldPath:  path,
-		NewPath:  path,
-		Hunks:    make([]*DiffHunk, 0),
-		OldLines: make([]string, 0),
-		NewLines: make([]string, 0),
+		OldPath: path,
+		NewPath: path,
+		Hunks:   make([]*DiffHunk, 0),
+		// OldLines and NewLines intentionally nil so GetDiff()
+		// can detect when they need to be populated from file content
 	}
 }
 

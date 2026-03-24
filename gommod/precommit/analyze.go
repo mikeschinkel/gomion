@@ -24,7 +24,7 @@ func Analyze(ctx context.Context, args AnalyzeArgs) (result Results, err error) 
 	result.Timestamp = time.Now()
 
 	// OpenRepo repo
-	repo, err = gitutils.OpenRepo(args.ModuleDir)
+	repo, err = gitutils.OpenRepo(ctx, args.ModuleDir)
 	if err != nil {
 		goto end
 	}
@@ -33,7 +33,7 @@ func Analyze(ctx context.Context, args AnalyzeArgs) (result Results, err error) 
 	result.BaselineTag, err = repo.FindBaselineTag(ctx, "")
 	if err != nil {
 		// Not fatal - set verdict to unknown and continue
-		result.OverallVerdict = goutils.VerdictUnknown
+		result.OverallVerdict = goutils.FindingUnknown
 		// Continue without baseline analysis
 		err = nil
 		goto end
@@ -104,23 +104,23 @@ end:
 
 // computeOverallVerdict uses bespoke logic to determine overall verdict
 // This demonstrates accessing specific fields of bespoke result types
-func computeOverallVerdict(r *Results) goutils.VerdictType {
+func computeOverallVerdict(r *Results) goutils.FindingType {
 	// Breaking takes precedence
-	if r.API.Verdict == goutils.VerdictBreaking {
-		return goutils.VerdictBreaking
+	if r.API.Verdict == goutils.FindingBreaking {
+		return goutils.FindingBreaking
 	}
-	if r.AST.Verdict == goutils.VerdictBreaking {
-		return goutils.VerdictBreaking
+	if r.AST.Verdict == goutils.FindingBreaking {
+		return goutils.FindingBreaking
 	}
 
 	// If all are likely compatible
-	if r.API.Verdict == goutils.VerdictLikelyCompatible &&
-		r.AST.Verdict == goutils.VerdictLikelyCompatible {
-		return goutils.VerdictLikelyCompatible
+	if r.API.Verdict == goutils.FindingLikelyCompatible &&
+		r.AST.Verdict == goutils.FindingLikelyCompatible {
+		return goutils.FindingLikelyCompatible
 	}
 
 	// Default to maybe compatible
-	return goutils.VerdictMaybeCompatible
+	return goutils.FindingMaybeCompatible
 }
 
 // FormatForAI generates markdown for AI prompts

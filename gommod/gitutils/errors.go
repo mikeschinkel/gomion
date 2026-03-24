@@ -21,6 +21,7 @@ var (
 	ErrAppendToGitignore           = errors.New("failed to append to .gitignore")
 	ErrAppendToGitExclude          = errors.New("failed to append to .git/info/exclude")
 	ErrUnstageFile                 = errors.New("failed to unstage file")
+	ErrStageFileContent            = errors.New("failed to stage file content")
 )
 
 var (
@@ -30,4 +31,18 @@ var (
 	ErrInvalidLineCount  = errors.New("invalid line count")
 	ErrInvalidHunkHeader = errors.New("invalid hunk header error")
 	ErrEmptyDiff         = errors.New("empty diff error")
+)
+
+var (
+	ErrPush            = errors.New("failed to push")
+	ErrCreateTag       = errors.New("failed to create tag")
+	ErrPushTag         = errors.New("failed to push tag")
+	ErrDeleteTag       = errors.New("failed to delete tag")
+	ErrDeleteRemoteTag = errors.New("failed to delete remote tag")
+	ErrCommitLog       = errors.New("failed to get commit log")
+	ErrFilesChanged    = errors.New("failed to get files changed")
+	ErrBranches        = errors.New("failed to list branches")
+	ErrCommitDiff      = errors.New("failed to get commit diff")
+	ErrCommitFileDiff  = errors.New("failed to get commit file diff")
+	ErrDiffStatRange   = errors.New("failed to get diff stat range")
 )

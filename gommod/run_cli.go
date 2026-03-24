@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/mikeschinkel/go-cfgstore"
 	"github.com/mikeschinkel/go-cliutil"
@@ -97,7 +96,6 @@ func RunCLI() {
 	}
 
 	// TODO: Make 30 second timeout configurable
-	context.WithTimeout(context.Background(), 30*time.Minute)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	err = Run(ctx, &RunArgs{

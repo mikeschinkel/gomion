@@ -5,12 +5,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mikeschinkel/gomion/gommod/bubblemodal"
-	"github.com/mikeschinkel/gomion/gommod/bubbleutils"
+	"github.com/mikeschinkel/go-tealeaves/teamodal"
+	"github.com/mikeschinkel/go-tealeaves/teautils"
 )
 
 // RecommendedGroup represents a suggested commit group for display
@@ -33,6 +33,7 @@ type RecommendationModelArgs struct {
 	ScreenHeight           int
 	Title                  string
 	HasExistingAssignments bool // Whether to show "Save current assignments" checkbox
+	Palette                GomionPalette
 }
 
 // RecommendationKeyMap defines the key bindings for the recommendation modal
@@ -66,7 +67,7 @@ func DefaultRecommendationKeyMap() RecommendationKeyMap {
 			key.WithHelp("esc", "cancel"),
 		),
 		ToggleCheck: key.NewBinding(
-			key.WithKeys(" "),
+			key.WithKeys("space"),
 			key.WithHelp("space", "toggle checkbox"),
 		),
 		NextFocus: key.NewBinding(
@@ -134,6 +135,9 @@ type RecommendationModel struct {
 	lastRow      int
 	lastCol      int
 
+	// Theming
+	palette GomionPalette
+
 	// Styles
 	borderStyle        lipgloss.Style
 	titleStyle         lipgloss.Style
@@ -164,13 +168,14 @@ func NewRecommendationModel(data *RecommendationData, args *RecommendationModelA
 		focusedElement:         FocusAccept, // Default focus on Accept button
 		screenWidth:            args.ScreenWidth,
 		screenHeight:           args.ScreenHeight,
-		borderStyle:            bubblemodal.DefaultBorderStyle(),
-		titleStyle:             bubblemodal.DefaultTitleStyle(),
-		summaryStyle:           bubblemodal.DefaultMessageStyle(),
-		groupStyle:             bubblemodal.DefaultMessageStyle(),
-		checkboxStyle:          bubblemodal.DefaultMessageStyle(),
-		buttonStyle:            bubblemodal.DefaultButtonStyle(),
-		focusedButtonStyle:     bubblemodal.DefaultFocusedButtonStyle(),
+		palette:                args.Palette,
+		borderStyle:            teamodal.DefaultBorderStyle(),
+		titleStyle:             teamodal.DefaultTitleStyle(),
+		summaryStyle:           teamodal.DefaultMessageStyle(),
+		groupStyle:             teamodal.DefaultMessageStyle(),
+		checkboxStyle:          teamodal.DefaultMessageStyle(),
+		buttonStyle:            teamodal.DefaultButtonStyle(),
+		focusedButtonStyle:     teamodal.DefaultFocusedButtonStyle(),
 	}
 
 	// If there are existing assignments, focus on checkbox first
@@ -189,7 +194,7 @@ func (m RecommendationModel) Init() tea.Cmd {
 // Update implements tea.Model
 func (m RecommendationModel) Update(msg tea.Msg) (RecommendationModel, tea.Cmd) {
 	var cmd tea.Cmd
-	var keyMsg tea.KeyMsg
+	var keyMsg tea.KeyPressMsg
 	var ok bool
 	var sizeMsg tea.WindowSizeMsg
 
@@ -197,7 +202,7 @@ func (m RecommendationModel) Update(msg tea.Msg) (RecommendationModel, tea.Cmd) 
 		goto end
 	}
 
-	keyMsg, ok = msg.(tea.KeyMsg)
+	keyMsg, ok = msg.(tea.KeyPressMsg)
 	if ok {
 		// Handle preparing state - only Esc is allowed
 		if m.isPreparing {
@@ -421,7 +426,7 @@ func (m RecommendationModel) Open() RecommendationModel {
 	modalView := m.renderModal()
 
 	// Use helper to measure and center the modal
-	m.width, m.height, m.lastRow, m.lastCol = bubbleutils.CenterModal(modalView, m.screenWidth, m.screenHeight)
+	m.width, m.height, m.lastRow, m.lastCol = teautils.CenterModal(modalView, m.screenWidth, m.screenHeight)
 
 	return m
 }
@@ -436,7 +441,7 @@ func (m RecommendationModel) PreparingOpen() RecommendationModel {
 	modalView := m.renderModal()
 
 	// Use helper to measure and center the modal
-	m.width, m.height, m.lastRow, m.lastCol = bubbleutils.CenterModal(modalView, m.screenWidth, m.screenHeight)
+	m.width, m.height, m.lastRow, m.lastCol = teautils.CenterModal(modalView, m.screenWidth, m.screenHeight)
 
 	return m
 }
@@ -483,7 +488,7 @@ func (m RecommendationModel) SetData(data *RecommendationData) RecommendationMod
 		modalView := m.renderModal()
 
 		// Use helper to measure and center the modal
-		m.width, m.height, m.lastRow, m.lastCol = bubbleutils.CenterModal(modalView, m.screenWidth, m.screenHeight)
+		m.width, m.height, m.lastRow, m.lastCol = teautils.CenterModal(modalView, m.screenWidth, m.screenHeight)
 	}
 
 	return m
@@ -515,7 +520,7 @@ func (m RecommendationModel) OverlayModal(background string) (view string) {
 	row = m.lastRow
 	col = m.lastCol
 
-	view = bubblemodal.OverlayModal(background, modalView, row, col)
+	view = teamodal.OverlayModal(background, modalView, row, col)
 
 end:
 	return view
@@ -567,22 +572,22 @@ func (m RecommendationModel) renderModal() (view string) {
 	maxWidth += 4
 
 	// Title
-	titleLine = bubbleutils.RenderCenteredLine(m.title, m.titleStyle, maxWidth)
+	titleLine = teautils.RenderCenteredLine(m.title, m.titleStyle, maxWidth)
 	content.WriteString(titleLine)
 	content.WriteString("\n\n")
 
 	// Summary line: "Based on analyzing X files with Y changed lines:"
 	summaryLine = fmt.Sprintf("Based on analyzing %d files with %d changed lines:",
 		m.data.TotalFiles, m.data.TotalLines)
-	summaryLine = bubbleutils.RenderCenteredLine(summaryLine, m.summaryStyle, maxWidth)
+	summaryLine = teautils.RenderCenteredLine(summaryLine, m.summaryStyle, maxWidth)
 	content.WriteString(summaryLine)
 	content.WriteString("\n\n")
 
 	// Recommendation line
 	if m.data.IsOneCommit {
-		recommendLine = bubbleutils.RenderCenteredLine("I recommend ONE commit:", m.summaryStyle.Bold(true), maxWidth)
+		recommendLine = teautils.RenderCenteredLine("I recommend ONE commit:", m.summaryStyle.Bold(true), maxWidth)
 	} else {
-		recommendLine = bubbleutils.RenderCenteredLine(
+		recommendLine = teautils.RenderCenteredLine(
 			fmt.Sprintf("I recommend %d commits:", len(m.data.Groups)),
 			m.summaryStyle.Bold(true), maxWidth)
 	}
@@ -596,17 +601,17 @@ func (m RecommendationModel) renderModal() (view string) {
 
 	// Checkbox (only if there are existing assignments)
 	if m.hasExistingAssignments {
-		checkboxLine = bubbleutils.RenderCenteredLine(m.renderCheckbox(), lipgloss.NewStyle(), maxWidth)
+		checkboxLine = teautils.RenderCenteredLine(m.renderCheckbox(), lipgloss.NewStyle(), maxWidth)
 		content.WriteString(checkboxLine)
 		content.WriteString("\n\n")
 	}
 
 	// Buttons (already styled by renderButtons, just align)
-	buttonLine = bubbleutils.RenderCenteredLine(m.renderButtons(), lipgloss.NewStyle(), maxWidth)
+	buttonLine = teautils.RenderCenteredLine(m.renderButtons(), lipgloss.NewStyle(), maxWidth)
 	content.WriteString(buttonLine)
 
 	// Apply border
-	view = bubbleutils.ApplyBoxBorder(m.borderStyle, content.String())
+	view = teautils.ApplyBoxBorder(m.borderStyle, content.String())
 
 end:
 	return view
@@ -625,23 +630,20 @@ func (m RecommendationModel) renderPreparingModal() string {
 	maxWidth = 50
 
 	// Single-line title with "Preparing..." prefix - centered
-	titleLine = bubbleutils.RenderCenteredLine("Generating "+m.title+"...", m.titleStyle, maxWidth)
+	titleLine = teautils.RenderCenteredLine("Generating "+m.title+"...", m.titleStyle, maxWidth)
 	content.WriteString(titleLine)
 	content.WriteString("\n\n")
 
 	// Help text with highlighted "[esc]" key
-	// Use white for readable "Press" and "to cancel" text
-	keyStyle = lipgloss.NewStyle().
-		Foreground(lipgloss.Color(CyanColor)).
-		Bold(true)
-	helpStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
+	keyStyle = m.palette.System.FocusBorder.Foreground().Bold(true)
+	helpStyle = m.palette.System.TextMuted.Foreground()
 
 	helpLine = helpStyle.Render("Press ") + keyStyle.Render("[esc]") + helpStyle.Render(" to cancel")
-	helpLine = bubbleutils.RenderCenteredLine(helpLine, lipgloss.NewStyle(), maxWidth)
+	helpLine = teautils.RenderCenteredLine(helpLine, lipgloss.NewStyle(), maxWidth)
 	content.WriteString(helpLine)
 
 	// Apply border
-	return bubbleutils.ApplyBoxBorder(m.borderStyle, content.String())
+	return teautils.ApplyBoxBorder(m.borderStyle, content.String())
 }
 
 // buildContentLines builds the content lines for width calculation
@@ -795,8 +797,8 @@ func (m RecommendationModel) renderCheckbox() string {
 	// Highlight if focused
 	if m.focusedElement == FocusCheckbox {
 		style = lipgloss.NewStyle().
-			Background(lipgloss.Color("62")).
-			Foreground(lipgloss.Color("230"))
+			Background(m.palette.System.SelectionBg).
+			Foreground(m.palette.System.SelectionFg)
 	} else {
 		style = m.checkboxStyle
 	}

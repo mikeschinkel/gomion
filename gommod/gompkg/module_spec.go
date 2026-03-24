@@ -50,7 +50,7 @@ func ParseModuleSpecs(moduleSpecs []string) (mss []ModuleSpec, err error) {
 	return mss, err
 }
 
-// findGoModFiles scans a directory for repos whose modules match module specs
+// ScanDir scans a directory for repos whose modules match module specs
 func (moduleSpecs ModuleSpecs) ScanDir(scanDir dt.DirPath, currentRepo dt.DirPath) (matches []dt.TildeDirPath, err error) {
 	var de dt.DirEntry
 	var goModPath dt.Filepath

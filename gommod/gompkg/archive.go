@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/mikeschinkel/go-dt"
@@ -27,17 +26,17 @@ func ArchiveBatch(
 	commitMsg string,
 	reason string,
 ) (err error) {
-	var archivePath string
-	var archiveDir string
+	var archivePath dt.Filepath
+	var archiveDir dt.DirPath
 	var record gomcfg.ArchivedBatchV1
 	var line []byte
 	var f *os.File
 
-	archiveDir = filepath.Join(string(repoRoot), ".git", "info", "gomion")
-	archivePath = filepath.Join(archiveDir, "archive.jsonl")
+	archiveDir = dt.DirPathJoin4(repoRoot, ".git", "info", "gomion")
+	archivePath = dt.FilepathJoin(archiveDir, "archive.jsonl")
 
 	// Ensure directory exists
-	err = os.MkdirAll(archiveDir, 0755)
+	err = archiveDir.MkdirAll(0755)
 	if err != nil {
 		err = NewErr(ErrFileOperation, "creating archive dir", err)
 		goto end
@@ -61,7 +60,7 @@ func ArchiveBatch(
 	}
 
 	// Append to file
-	f, err = os.OpenFile(archivePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	f, err = archivePath.OpenFile(os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		err = NewErr(ErrFileOperation, "opening archive file", err)
 		goto end
@@ -83,14 +82,14 @@ end:
 // LoadArchivedBatches reads all archived batches from the JSONL file.
 // Returns an empty slice if the file doesn't exist.
 func LoadArchivedBatches(repoRoot dt.DirPath) (records []*gomcfg.ArchivedBatchV1, err error) {
-	var archivePath string
+	var archivePath dt.Filepath
 	var f *os.File
 	var scanner *bufio.Scanner
 	var record gomcfg.ArchivedBatchV1
 
-	archivePath = filepath.Join(string(repoRoot), ".git", "info", "gomion", "archive.jsonl")
+	archivePath = dt.FilepathJoin5(repoRoot, ".git", "info", "gomion", "archive.jsonl")
 
-	f, err = os.Open(archivePath)
+	f, err = archivePath.Open()
 	if err != nil {
 		if os.IsNotExist(err) {
 			// No archive file yet - return empty slice

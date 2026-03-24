@@ -2,6 +2,7 @@ package gompkg
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"log/slog"
 
@@ -65,7 +66,7 @@ func Init(args InitArgs) (result *InitReposResult, err error) {
 		}
 		fallthrough
 	default: // dp != ""
-		goModFiles, err = FindGoModFiles[dt.Filepath](FindGoModFilesArgs{
+		goModFiles, err = FindGoModFiles[dt.Filepath](context.TODO(), FindGoModFilesArgs{
 			DirPaths:          []dt.DirPath{dp},
 			ContinueOnErr:     true,
 			SilenceErrs:       false,

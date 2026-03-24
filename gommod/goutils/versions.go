@@ -42,6 +42,37 @@ func SuggestNextVersions(latestTag string, breaking bool) (VersionSuggestions, e
 	return sugg, nil
 }
 
+// UnifyFindings combines multiple analysis findings into a single unified finding.
+// Priority: Breaking > Unknown > MaybeCompatible > LikelyCompatible > NoChanges.
+//
+// Note: FindingBreaking exits immediately via goto, so unified can never be
+// FindingBreaking in subsequent cases. FindingUnspecified is never assigned,
+// so checking for it is dead code. Both were removed to keep conditions honest.
+func UnifyFindings(findings ...FindingType) (unified FindingType) {
+	unified = FindingNoChanges
+	for _, f := range findings {
+		switch f {
+		case FindingBreaking:
+			unified = FindingBreaking
+			goto end
+		case FindingUnknown:
+			unified = FindingUnknown
+		case FindingMaybeCompatible:
+			if unified != FindingUnknown {
+				unified = FindingMaybeCompatible
+			}
+		case FindingLikelyCompatible, FindingUserReviewedNonBreaking:
+			if unified == FindingNoChanges {
+				unified = f
+			}
+		case FindingNoChanges, FindingUnspecified:
+			// Neutral — does not change the unified finding
+		}
+	}
+end:
+	return unified
+}
+
 func splitSemver(v string) (major, minor, patch int, err error) {
 	v = strings.TrimPrefix(v, "v")
 	core, _, _ := strings.Cut(v, "-")

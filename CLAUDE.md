@@ -27,6 +27,8 @@ Gomion is a TUI CLI for Go developers to manage commits and version tagging for 
 
 **Open Source Vision**: Designed for others to adopt, use, and contribute to - not just a personal tool.
 
+**Simplicity Over Premature Optimization**: Always optimize for simplicity and robustness first. Do NOT add complexity for performance reasons unless there is a measured, demonstrated problem. In practice, performance has not been an issue in this project — the one exception (long-running work in Bubble Tea `Update()` instead of async via messages) was resolved long ago. When choosing between a simpler implementation and a "faster" one, choose simpler. Only optimize when profiling shows an actual bottleneck.
+
 ## Development Commands
 
 To be determined
@@ -34,10 +36,10 @@ To be determined
 ## Architecture
 
 ### Go Workspace Structure
-This project uses Go workspaces (go.work) with three modules:
-- **cmd/** - Thin binary entry point
-- **gompkg/** - Core library (importable by other projects)
-- **test/** - Test module (avoids circular dependencies)
+This project uses Go workspaces (go.work) with multiple modules:
+- **cmd/gomion** — CLI binary entry point
+- **gommod** — Core library module (all packages)
+- **test** — Integration test module
 
 **Important**: Each module has its own go.mod. Use `go work sync` after modifying dependencies.
 
@@ -62,7 +64,7 @@ If you are adding implementing configuration file storage or files in ~/.configy
 cmd/gomion/main.go
   → gommod.RunCLI()
     → Parse CLI args (cliutil.ParseCLIOptions)
-    → Load configs (gomioncfg.LoadRootConfigV1)
+    → Load configs (gomcfg.LoadRootConfigV1)
     → Transform to runtime config
     → Setup logger/writer
     → gommod.Run()
@@ -73,19 +75,17 @@ cmd/gomion/main.go
 
 ### Package Responsibilities
 
-**`gompkg/`**
+#### Gomion Specific
+**`gommod/`**
+- Go module `github.com/mikeschinkel/gomion/gommod`
 - `run_cli.go` - Entry point, options/config parsing, initialization
 - `run.go` - Core execution, command runner orchestration
 - `parse_config.go` - Config transformation
 - `parse_options.go` - Options transformation
-
-#### Gomion Specific
-**`gommod/`**
-- Go module `github.com/mikeschinkel/gomion/gommod`
 - Contains many sub-packages; see below
 - Contains **ALL** Gomion functionality
 
-**`cmd/`**
+**`cmd/gomion/`**
 - Entry point for `gomion` executable
 - This is COMPLETE
 - NO new code here
@@ -115,41 +115,33 @@ cmd/gomion/main.go
 - "Business rules"
 - Core logic of app
 - Most non-TUI code goes here
+- Planned: pre-commit orchestration (`Analyze()`, `computeOverallVerdict()`) moving here from dissolved `precommit` package
 
 **`gommod/gomtui/`**
 - TUI for `gomion commit` command
 - All TUI code goes here
-
-**`gommod/precommit/`**
-- Unsure if we still need this.
-- Functionality should be moved, likely to `gompkg`
+- Planned: TaggingUI (4th view) for version tagging workflow
 
 #### General Purpose
 
-These are destined to be extracted and published as independent modules
+Bubble Tea UI packages (teadd, teadep, teamodal, teastatus, teatextsel, teagrid, teautils) have been extracted to `go-tealeaves` (`~/Projects/go-pkgs/go-tealeaves/`). Imported via `github.com/mikeschinkel/go-tealeaves/tea*`.
 
 **`gommod/askai/`**
-- API for interacting with AI. 
+- API for interacting with AI.
 - Uses CLI commands to interact with Claude Code, Codex, etc.
 - ALL AI interactions should be localized to this package
 
-**`gommod/bubbledd/`**
-- Dropdown component for Bubble Tea
-
-**`gommod/bubbledep/`**
-- Dependency Path UI for Bubble Tea
-- Requires `bubbledd`
-
-- **`gommod/bubbletree/`**
-- TreeView UI for Bubble Tea
-
-- **`gommod/gitutils/`**
+**`gommod/gitutils/`**
 - API for interacting with Git via CLI
 - ALL git commands should be localized to this package
+- Planned: `FindBaselineTag()`, `ExportStagedFiles()`, cached worktree logic moving here from dissolved `precommit` package
 
-- **`gommod/goutils/`**
-- API for interacting with Go AST and related 
+**`gommod/goutils/`**
+- API for interacting with Go AST and related
 - ALL Go AST and related should be localized to this package
+- Planned: API diff, test signal collection, AST diff moving here from dissolved `precommit` package
+- Planned: go-nextver port (API compatibility detection, test change detection, verdict unification)
+
 
 
 ## Key Dependencies
@@ -268,16 +260,33 @@ Adds `replace` statements where needed
 Manages committing and publishing Go modules
 - Status: In development
 - Format: Bubble Tea TUI
-- Manages In-flux Go modules 
+- Manages In-flux Go modules
 - Finds Targets which themselves have no in-flux Targets
 - Uses AI to group Filesets for commit of a Target
-- Ensures Fileset ready for commit: 
-- Runs Prep and local Validation 
+- Ensures Fileset ready for commit:
+- Runs Prep and local Validation
 - Uses AI to generate commit message for filesets
 - Pushes and tags or manages tagging via Github Actions
 - Verifies Github Actions validation, if applicable
 - Manages releases
 - Triggers GoReleaser if applicable
+
+**Current focus**: Completing TUI commit workflow:
+1. `go mod tidy` integration in verification flow
+2. Replace directive handling (save/remove/restore around commit)
+3. Confirmation dialog (Commit / Edit message / Cancel)
+4. git commit execution
+5. Post-commit UI updates (notification + tree refresh)
+
+**Verification flow**: `go mod tidy` → `go vet` → `go test` → lint. Tidy auto-includes go.mod/go.sum changes if modified.
+
+**Commit execution flow**: Pre-commit validation → remove external `replace` directives → `go mod tidy` (real version resolution) → commit → restore `replace` directives.
+
+**Planned views**:
+- **TaggingUI** (4th view) — Shows commits since last published semver tag, suggests next version via go-nextver
+- **CommitTargetUI state expansion** — Status dashboard: uncommitted → committed/untagged → tagged/unpushed → tagged/pushed/unreleased
+- **Version cascade** — After tag+push, update downstream go.mod `require` lines, triggering commit flow for dependents
+- **Breaking change detection** — API diff via `golang.org/x/exp/apidiff`, test signals, verdict: Breaking / NonBreaking / Withheld
 
 #### Other (TBD)
 Other ideas go here

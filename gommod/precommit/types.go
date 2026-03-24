@@ -12,7 +12,7 @@ type Results struct {
 	Timestamp      time.Time
 	BaselineTag    string
 	ModulePath     string
-	OverallVerdict goutils.VerdictType
+	OverallVerdict goutils.FindingType
 
 	// Individual analysis results (bespoke types from goutils)
 	API   goutils.APICompatResult

@@ -3,26 +3,28 @@ package gomtui
 import (
 	"fmt"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/mikeschinkel/go-dt"
-	"github.com/mikeschinkel/gomion/gommod/bubbletree"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 )
 
-// FileIntentNodeProvider implements bubbletree.NodeProvider for File nodes
+// FileIntentNodeProvider implements teatree.NodeProvider for File nodes
 type FileIntentNodeProvider struct {
-	bubbletree.NodeProvider[bubbletree.File]
+	teatree.NodeProvider[teatree.File]
 	intentionFunc func(dt.RelFilepath) gomion.FileIntent
+	colors        GomionColors
 }
 
 // NewFileIntentNodeProvider creates a new file node provider with compact 2-space indentation
-func NewFileIntentNodeProvider(intentionFunc func(dt.RelFilepath) gomion.FileIntent) *FileIntentNodeProvider {
-	controls := bubbletree.TriangleExpanderControls
-	//controls:= bubbletree.PlusExpanderControls
-	//controls:= bubbletree.NoExpanderControls
+func NewFileIntentNodeProvider(intentionFunc func(dt.RelFilepath) gomion.FileIntent, colors GomionColors) *FileIntentNodeProvider {
+	controls := teatree.TriangleExpanderControls
+	//controls:= teatree.PlusExpanderControls
+	//controls:= teatree.NoExpanderControls
 	return &FileIntentNodeProvider{
-		NodeProvider:  bubbletree.NewCompactNodeProvider[bubbletree.File](controls),
+		NodeProvider:  teatree.NewCompactNodeProvider[teatree.File](controls),
 		intentionFunc: intentionFunc,
+		colors:        colors,
 	}
 }
 
@@ -47,11 +49,11 @@ func (p *FileIntentNodeProvider) Suffix(node *FileIntentNode) string {
 		disp = p.intentionFunc(path)
 	}
 
-	return fmt.Sprintf("[%s]", renderRGBColor(disp.Key(), IntentColor(disp)))
+	return fmt.Sprintf("[%s]", p.colors.IntentColor(disp).Render(disp.Key()))
 }
 
 // Style returns the lipgloss style based on intent and focus state
-func (p *FileIntentNodeProvider) Style(node *bubbletree.FileNode, tree *bubbletree.Tree[bubbletree.File]) (style lipgloss.Style) {
+func (p *FileIntentNodeProvider) Style(node *teatree.FileNode, tree *teatree.Tree[teatree.File]) (style lipgloss.Style) {
 	var disp gomion.FileIntent
 
 	// Check if this is a directory (has children)
@@ -64,7 +66,7 @@ func (p *FileIntentNodeProvider) Style(node *bubbletree.FileNode, tree *bubbletr
 		disp = p.intentionFunc(path)
 	}
 
-	style = styleWithRGBColor(IntentColor(disp))
+	style = p.colors.IntentColor(disp).Foreground()
 	if tree.IsFocusedNode(node) {
 		// Use inverse video for better accessibility
 		return style.Reverse(true)

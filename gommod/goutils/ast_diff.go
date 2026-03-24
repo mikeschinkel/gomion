@@ -25,7 +25,7 @@ type FuncChange struct {
 
 // ASTDiffResult contains AST-level analysis results
 type ASTDiffResult struct {
-	Verdict          VerdictType
+	Verdict          FindingType
 	TypeChanges      []TypeChange
 	FuncChanges      []FuncChange
 	DocChanges       []string // Significant doc comment changes
@@ -37,7 +37,7 @@ func AnalyzeASTDiff(ctx context.Context, baseline, staged dt.DirPath) (result AS
 	// TODO: Implement using go/parser and go/ast
 	// For now, return a skeleton result
 	result = ASTDiffResult{
-		Verdict:          VerdictUnknown,
+		Verdict:          FindingUnknown,
 		TypeChanges:      []TypeChange{},
 		FuncChanges:      []FuncChange{},
 		DocChanges:       []string{},

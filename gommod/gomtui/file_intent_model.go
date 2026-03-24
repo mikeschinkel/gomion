@@ -4,20 +4,24 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/color"
 	"log/slog"
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-dt/dtx"
-	"github.com/mikeschinkel/gomion/gommod/bubblemodal"
-	"github.com/mikeschinkel/gomion/gommod/bubblestatus"
-	"github.com/mikeschinkel/gomion/gommod/bubbletree"
-	"github.com/mikeschinkel/gomion/gommod/bubbleutils"
+	"github.com/mikeschinkel/go-tealeaves/teacrumbs"
+	"github.com/mikeschinkel/go-tealeaves/teaguide"
+	"github.com/mikeschinkel/go-tealeaves/teamodal"
+	"github.com/mikeschinkel/go-tealeaves/teastatus"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
+	"github.com/mikeschinkel/go-tealeaves/teautils"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
+	"github.com/mikeschinkel/gomion/gommod/gogit"
 	"github.com/mikeschinkel/gomion/gommod/gomcfg"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
@@ -38,9 +42,11 @@ type SetIntentCallback func(path dt.RelFilepath, disp gomion.FileIntent) tea.Cmd
 // Status bar/help is handled by AppModel.
 // Implements tea.Model for BubbleTea integration.
 type FileIntentModel struct {
-	Keys   FileIntentKeyMap // Keyboard bindings
-	Logger *slog.Logger
-	cmds   *CommandInvoker
+	Keys    FileIntentKeyMap // Keyboard bindings
+	Logger  *slog.Logger
+	cmds    *CommandInvoker
+	palette GomionPalette
+	theme   teautils.Theme
 
 	// Layout dimensions
 	terminalWidth  int
@@ -55,9 +61,9 @@ type FileIntentModel struct {
 	FocusPane     Pane                // Which pane has focus (left or right)
 
 	// Modal dialogs
-	confirmApplyModal  bubblemodal.ModalModel  // Yes/No confirmation for applying ignore/exclude intents
-	noIntentsModal     bubblemodal.ModalModel  // OK alert when no intents to apply
-	verifyWarningModal bubblemodal.ChoiceModel // Warning modal for unverified actions
+	confirmApplyModal  teamodal.ConfirmModel // Yes/No confirmation for applying ignore/exclude intents
+	noIntentsModal     teamodal.ConfirmModel // OK alert when no intents to apply
+	verifyWarningModal teamodal.ChoiceModel  // Warning modal for unverified actions
 
 	dirMetaLoaded map[dt.RelDirPath]struct{} // Track when a directory has had its file meta loaded
 
@@ -73,10 +79,22 @@ type FileIntentModel struct {
 	// Note: Auto-save debouncing is handled centrally by AppModel
 
 	// Selection tracking (to detect changes)
-	lastSelectedNode *bubbletree.FileNode // ← ADD THIS
+	lastSelectedNode *teatree.FileNode // ← ADD THIS
+
+	// Commit group mode
+	commitGroupPaths []dt.RelDirPath // All paths in the commit group (primary + companions)
+
+	// Key registry
+	keyRegistry *teautils.KeyRegistry // Shared key registry for guide data derivation
+
+	// Module identity
+	goModulePath goutils.ModulePath // Go module path from go.mod (e.g., "github.com/mikeschinkel/go-dt")
 
 	// Non-leaf dependency warning
 	hasDependencies bool // True if module has in-flux dependencies (cannot be released)
+
+	// Verification state
+	isVerified bool // True if verification passed (set via WithVerified)
 
 	// State
 	Err     error           // Any error to display
@@ -85,16 +103,20 @@ type FileIntentModel struct {
 
 // FileIntentModelArgs contains parameters for creating a new FileIntentModel
 type FileIntentModelArgs struct {
-	Context         context.Context
-	Logger          *slog.Logger
-	UserRepo        *gitutils.Repo
-	ModulePath      dt.RelDirPath
-	CommitPlan      *gompkg.CommitPlan  // Pointer to entire plan (for repo mode + timestamp updates)
-	PlanFileset     *gompkg.PlanFileset // Pointer to specific module in commitPlan.Modules[modulePath]
-	Width           int
-	Height          int
-	CommitScope     gomion.CommitScope // "module" or "repo"
-	HasDependencies bool               // True if module has in-flux dependencies (non-leaf)
+	Context          context.Context
+	Logger           *slog.Logger
+	UserRepo         *gitutils.Repo
+	ModulePath       dt.RelDirPath
+	CommitPlan       *gompkg.CommitPlan  // Pointer to entire plan (for repo mode + timestamp updates)
+	PlanFileset      *gompkg.PlanFileset // Pointer to specific module in commitPlan.Modules[modulePath]
+	Width            int
+	Height           int
+	CommitScope      gomion.CommitScope    // "module" or "repo"
+	HasDependencies  bool                  // True if module has in-flux dependencies (non-leaf)
+	CommitGroupPaths []dt.RelDirPath       // All paths in the commit group (primary + companions)
+	Palette          GomionPalette         // System + app color palette
+	Theme            teautils.Theme        // Derived UI theme
+	KeyRegistry      *teautils.KeyRegistry // Shared key registry for guide data derivation
 }
 
 // NewFileIntentModel creates a new file intent model
@@ -104,76 +126,102 @@ func NewFileIntentModel(args FileIntentModelArgs) (m FileIntentModel) {
 	}
 
 	m = FileIntentModel{
-		Keys:            DefaultFileIntentKeyMap(),
-		context:         args.Context,
-		Logger:          args.Logger,
-		cmds:            NewCommandInvoker(args.Context, args.Logger),
-		terminalWidth:   args.Width,
-		terminalHeight:  args.Height,
-		UserRepo:        args.UserRepo,
-		modulePath:      args.ModulePath,
-		commitPlan:      args.CommitPlan,
-		planFileset:     args.PlanFileset,
-		moduleDir:       dt.DirPathJoin(args.UserRepo.Root, args.ModulePath),
-		CommitScope:     gomion.ModuleScope, // Default to module scope
-		FocusPane:       LeftPane,
-		hasDependencies: args.HasDependencies,
+		Keys:             DefaultFileIntentKeyMap(),
+		context:          args.Context,
+		Logger:           args.Logger,
+		cmds:             NewCommandInvoker(args.Context, args.Logger),
+		palette:          args.Palette,
+		theme:            args.Theme,
+		terminalWidth:    args.Width,
+		terminalHeight:   args.Height,
+		UserRepo:         args.UserRepo,
+		modulePath:       args.ModulePath,
+		commitPlan:       args.CommitPlan,
+		planFileset:      args.PlanFileset,
+		moduleDir:        dt.DirPathJoin(args.UserRepo.Root, args.ModulePath),
+		CommitScope:      gomion.ModuleScope, // Default to module scope
+		FocusPane:        LeftPane,
+		commitGroupPaths: args.CommitGroupPaths,
+		hasDependencies:  args.HasDependencies,
+		keyRegistry:      args.KeyRegistry,
 		//FileCache:      make(FileCache),
 		dirMetaLoaded: make(map[dt.RelDirPath]struct{}),
 	}
 
+	// Load Go module path from go.mod
+	goModFile := dt.FilepathJoin(m.moduleDir, "go.mod")
+	mod := goutils.NewModule(goModFile)
+	if err := mod.Load(); err == nil {
+		m.goModulePath = mod.Path
+	}
+
 	// For root modules, track the synthetic prefix that was added to paths
 	// This prefix must be stripped when loading files from disk
-	if args.ModulePath == "" {
+	if args.ModulePath.IsRoot() {
 		m.syntheticPrefix = string(args.UserRepo.Root.Base()) + "/"
 	}
+
+	// Frame and header styles for the tree's self-managed border
+	frameStyle := lipgloss.NewStyle().
+		BorderStyle(lipgloss.RoundedBorder()).
+		PaddingLeft(1).PaddingRight(1)
+	headerStyle := m.palette.System.AccentAlt.Foreground().Bold(true)
 
 	// Create tree component
 	if !args.CommitPlan.HasFiles() {
 		m.FolderTree = NewEmptyFileIntentTreeModel(
 			"No changed files available for commit in current module.\n\nUse 'm' to toggle between module and repository scope.",
-			m.PaneInnerHeight(),
+			m.PaneHeight(),
 			m.IntentFunc(),
+			m.palette.App,
 		)
+		m.FolderTree = m.FolderTree.
+			WithFrame(frameStyle).
+			WithHeader("Files to Commit:", headerStyle)
 		goto end
 	}
 
 	m.FolderTree = NewFileIntentTreeModel(FileIntentTreeModelArgs{
-		CommitPlan:  args.CommitPlan,
-		Height:      m.PaneInnerHeight(),
-		IntentFunc:  m.IntentFunc(),
-		Logger:      args.Logger,
-		CommitScope: args.CommitScope,
-		ModulePath:  args.ModulePath,
+		CommitPlan:       args.CommitPlan,
+		Height:           m.PaneHeight(),
+		IntentFunc:       m.IntentFunc(),
+		Logger:           args.Logger,
+		CommitScope:      args.CommitScope,
+		ModulePath:       args.ModulePath,
+		CommitGroupPaths: args.CommitGroupPaths,
+		Colors:           m.palette.App,
 	})
+	m.FolderTree = m.FolderTree.
+		WithFrame(frameStyle).
+		WithHeader("Files to Commit:", headerStyle)
 	m.FileContent = NewFileContentModel(
-		m.RightPaneInnerWidth(),
+		m.RightPaneWidth(),
 		m.PaneInnerHeight(),
 		args.Logger,
 	)
 
 	// Initialize modal dialogs
-	m.confirmApplyModal = bubblemodal.NewYesNoModal(
+	m.confirmApplyModal = teamodal.NewYesNoModal(
 		"", // Message will be set dynamically before opening
-		&bubblemodal.ModelArgs{
+		&teamodal.ConfirmModelArgs{
 			Title:      "Apply Ignore/Exclude Patterns?",
 			DefaultYes: true,
 		},
 	).SetSize(args.Width, args.Height)
 
-	m.noIntentsModal = bubblemodal.NewOKModal(
+	m.noIntentsModal = teamodal.NewOKModal(
 		"No ignore/exclude intents to apply",
-		&bubblemodal.ModelArgs{
+		&teamodal.ConfirmModelArgs{
 			Title: "No Changes",
 		},
 	).SetSize(args.Width, args.Height)
 
-	m.verifyWarningModal = bubblemodal.NewChoiceModal(&bubblemodal.ChoiceModelArgs{
+	m.verifyWarningModal = teamodal.NewChoiceModel(&teamodal.ChoiceModelArgs{
 		ScreenWidth:  args.Width,
 		ScreenHeight: args.Height,
 		Title:        "Warning",
 		Message:      "Code has not been verified.\n\nRecommendations may be invalid if\nverification fails.",
-		Options: []bubblemodal.ChoiceOption{
+		Options: []teamodal.ChoiceOption{
 			{Label: "Continue anyway", Hotkey: 'c', ID: "continue"},
 			{Label: "Run verification", Hotkey: 'v', ID: "verify"},
 		},
@@ -184,9 +232,21 @@ end:
 	return m
 }
 
-// Ensure FileIntentModel implements tea.Model and UIViewer
+// Ensure FileIntentModel implements tea.Model and StackViewer
 var _ tea.Model = (*FileIntentModel)(nil)
-var _ UIViewer = (*FileIntentModel)(nil)
+var _ StackViewer = (*FileIntentModel)(nil)
+var _ GuideDataProvider = (*FileIntentModel)(nil)
+var _ VerifiedStateUpdater = (*FileIntentModel)(nil)
+
+// keyMeta retrieves a KeyMeta from the registry by identifier.
+// Panics if the key is not registered (programming error).
+func (m FileIntentModel) keyMeta(id string) teautils.KeyMeta {
+	meta, err := m.keyRegistry.Get(teautils.KeyIdentifier(id))
+	if err != nil {
+		panic(fmt.Sprintf("keyMeta: %s: %v", id, err))
+	}
+	return *meta
+}
 
 // Init initializes the model (implements tea.Model)
 func (m FileIntentModel) Init() tea.Cmd {
@@ -258,7 +318,7 @@ func (m FileIntentModel) requestSaveCommitPlanCmd(showAlert bool) tea.Cmd {
 
 // requestDirectoryViewCmd handles loading or reloading a directory view
 // Returns a command to load/reload the directory table
-func (m FileIntentModel) requestDirectoryViewCmd(node *bubbletree.FileNode) tea.Cmd {
+func (m FileIntentModel) requestDirectoryViewCmd(node *teatree.FileNode) tea.Cmd {
 	if !node.HasChildren() {
 		return nil
 	}
@@ -269,7 +329,7 @@ func (m FileIntentModel) requestDirectoryViewCmd(node *bubbletree.FileNode) tea.
 	}
 
 	relPath := dt.RelDirPath(file.Path)
-	childFiles := GetNodeChildData[bubbletree.File](node)
+	childFiles := GetNodeChildData[teatree.File](node)
 
 	// Check if already loaded
 	if _, loaded := m.dirMetaLoaded[relPath]; loaded {
@@ -281,6 +341,33 @@ func (m FileIntentModel) requestDirectoryViewCmd(node *bubbletree.FileNode) tea.
 	m.Logger.Info("FileIntentModel.m.cmds.requestDirectoryViewCmd()", "path", relPath, "cached", false, "child_count", len(childFiles))
 	// Not loaded yet - trigger directory view load (will do I/O)
 	return m.cmds.requestDirectoryViewCmd(relPath, childFiles)
+}
+
+// refreshDirectoryCmd reloads file metadata from disk for the currently focused
+// directory and triggers a table rebuild. Cursor is preserved via the
+// reloadTableMsg handler's save/restore logic (same directory detection).
+func (m FileIntentModel) refreshDirectoryCmd() tea.Cmd {
+	node := m.FolderTree.FocusedNode()
+	if node == nil || !node.HasChildren() {
+		return nil
+	}
+	file := m.FolderTree.SelectedFile()
+	if file == nil {
+		return nil
+	}
+	relPath := dt.RelDirPath(file.Path)
+	childFiles := GetNodeChildData[teatree.File](node)
+	repoRoot := m.UserRepo.Root
+	return func() tea.Msg {
+		// Reload metadata from disk for each file
+		for _, f := range childFiles {
+			_ = f.LoadMeta(repoRoot)
+		}
+		return reloadTableMsg{
+			relDirPath: relPath,
+			childFiles: childFiles,
+		}
+	}
 }
 
 // Update handles messages and updates the model (implements tea.Model)
@@ -298,7 +385,7 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var modalModel tea.Model
 		modalModel, cmd = m.confirmApplyModal.Update(msg)
 		if cmd != nil {
-			m.confirmApplyModal = modalModel.(bubblemodal.ModalModel)
+			m.confirmApplyModal = modalModel.(teamodal.ConfirmModel)
 			return m, cmd
 		}
 	}
@@ -306,7 +393,7 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var modalModel tea.Model
 		modalModel, cmd = m.noIntentsModal.Update(msg)
 		if cmd != nil {
-			m.noIntentsModal = modalModel.(bubblemodal.ModalModel)
+			m.noIntentsModal = modalModel.(teamodal.ConfirmModel)
 			return m, cmd
 		}
 	}
@@ -314,13 +401,13 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var modalModel tea.Model
 		modalModel, cmd = m.verifyWarningModal.Update(msg)
 		if cmd != nil {
-			m.verifyWarningModal = modalModel.(bubblemodal.ChoiceModel)
+			m.verifyWarningModal = modalModel.(teamodal.ChoiceModel)
 			return m, cmd
 		}
 	}
 
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 
 		switch {
 		case key.Matches(msg, m.Keys.Back):
@@ -341,7 +428,7 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Apply ignore/exclude intents
 			cmds = appendCmd(cmds, m.requestApplyIgnoresCmd())
 
-		case key.Matches(msg, m.Keys.ReviewCommits):
+		case key.Matches(msg, m.Keys.Commits):
 			// Check verification before allowing entry to BatchAssignmentUI
 			currentHash := m.computeCurrentFilesHash()
 			if !m.isVerificationValid(currentHash) {
@@ -356,16 +443,28 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				goto end
 			}
 
-			// Verification valid - proceed with drill down
+			// Show loading overlay before drill down (the blocking loadDiffData
+			// call in NewBatchAssignmentModel takes perceptible time)
 			cmds = appendCmd(cmds, func() tea.Msg {
+				return transitionLoadingMsg{message: "Loading commit batches…"}
+			})
+
+			// Send drill-down after brief delay so BubbleTea can render the
+			// loading overlay before the blocking call starts
+			cmds = appendCmd(cmds, func() tea.Msg {
+				time.Sleep(50 * time.Millisecond)
 				return DrillDownMsg{
 					Selector:   BatchAssignmentUI,
 					RepoRoot:   m.UserRepo.Root,
 					ModulePath: string(m.modulePath),
-					Breadcrumb: Breadcrumb{Text: "Commit Review"},
 					IsVerified: true, // Verification passed
 				}
 			})
+
+		case key.Matches(msg, m.Keys.Refresh):
+			if !m.IsContentView {
+				cmds = appendCmd(cmds, m.refreshDirectoryCmd())
+			}
 
 		default:
 			if m.FocusPane == LeftPane {
@@ -380,9 +479,11 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case screenDimensionsMsg:
+		m.Logger.Info("FileIntentModel.Update(screenDimensionsMsg)", "message", msg)
 		// Capture the screen dimensions
 		m.terminalWidth = msg.Width
 		m.terminalHeight = msg.Height
+		m = m.Resize()
 
 	case setCommitPlanMsg:
 		// Get a local copy of the commit plan
@@ -399,9 +500,10 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.removeDeletedFilesFromTree()
 
 	case refreshTableMsg:
-		// Rebuild table with current files from commit plan
-		// TODO: Implement table refresh if needed
-		// For now, switching between tree/table views will naturally refresh
+		if !m.IsContentView && m.FilesTable.Ready() {
+			m.FilesTable = m.FilesTable.refreshTable()
+		}
+		return m, tea.Batch(cmds...)
 
 	case refreshIntentLayoutMsg:
 		cmds = appendCmd(cmds, tea.Batch(
@@ -417,11 +519,11 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Save commit plan with centralized debouncing (no need to rebuild tree - intent markers update automatically during render)
 		cmds = appendCmd(cmds, m.requestSaveCommitPlanCmd(false))
 
-	case bubblemodal.AnsweredYesMsg:
+	case teamodal.AnsweredYesMsg:
 		// User confirmed apply - execute apply logic
 		cmds = appendCmd(cmds, m.applyIgnoresCmd())
 
-	case bubblemodal.AnsweredNoMsg, bubblemodal.ClosedMsg:
+	case teamodal.AnsweredNoMsg, teamodal.ClosedMsg:
 		// User cancelled or closed modal - do nothing
 		cmds = appendCmd(cmds, nil)
 
@@ -444,7 +546,7 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			"action", msg.action,
 			"module_path", msg.modulePath)
 
-	case bubblemodal.ChoiceSelectedMsg:
+	case teamodal.ChoiceSelectedMsg:
 		// Handle verification warning modal choices
 		switch msg.OptionID {
 		case "continue":
@@ -454,7 +556,6 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					Selector:   BatchAssignmentUI,
 					RepoRoot:   m.UserRepo.Root,
 					ModulePath: string(m.modulePath),
-					Breadcrumb: Breadcrumb{Text: "Commit Review"},
 					IsVerified: false, // Entering without verification
 				}
 			})
@@ -465,7 +566,7 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			})
 		}
 
-	case bubblemodal.ChoiceCancelledMsg:
+	case teamodal.ChoiceCancelledMsg:
 		// User cancelled verification warning modal - stay in FileIntentUI
 		m.Logger.Info("FileIntentModel: verification warning cancelled")
 
@@ -502,25 +603,45 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		//}
 		//
 		//// Cache miss - trigger async load (I/O happens in background)
-		cmds = appendCmd(cmds, m.cmds.loadFileContentCmd(m.UserRepo.Root, msg.path))
+		cmds = appendCmd(cmds, m.cmds.loadFileContentCmd(m.UserRepo.Root, msg.path, m.palette.System.StatusError))
 
 	case fileContentLoadedMsg:
 		// File content loaded successfully - cache it and display
 		m.IsContentView = true // Show file content (not directory table)
-		m.commitPlan.SetFile(bubbletree.NewFile(msg.path, &msg.content))
+		m.commitPlan.SetFile(teatree.NewFile(msg.path, &msg.content))
 		m.FileContent = m.FileContent.SetContent(msg.content, msg.yOffset)
 
 	case reloadTableMsg:
+		// Save cursor position from current table if showing same directory
+		var restoreRow, restoreCol int
+		var shouldRestore bool
+		if m.FilesTable.Ready() && m.FilesTable.RelPath() == msg.relDirPath {
+			restoreRow = m.FilesTable.HighlightedRowIndex()
+			restoreCol = m.FilesTable.ColCursorColumnIndex()
+			shouldRestore = true
+		}
+
 		m.FilesTable = NewFilesTableModel(FilesTableModelArgs{
 			Cmds:       m.cmds,
 			RelPath:    msg.relDirPath,
 			Files:      msg.childFiles,
 			IntentFunc: m.IntentFunc(),
-			Width:      m.RightPaneInnerWidth(),
+			Width:      m.RightPaneWidth(),
 			Height:     m.PaneHeight(),
+			Colors:     m.palette.App,
+			Theme:      m.theme,
 		})
 
+		// Restore cursor position if same directory (e.g., Ctrl-R refresh)
+		if shouldRestore {
+			m.FilesTable = m.FilesTable.WithCursorPosition(restoreRow, restoreCol)
+		}
+
 		m.dirMetaLoaded[msg.relDirPath] = struct{}{}
+
+		// Force full repaint so the newly-created table renders cleanly
+		// (without this, Bubble Tea's differential renderer shows stale content)
+		cmds = appendCmd(cmds, clearScreenCmd)
 
 		// After table created, identify small files and start sequential loading
 		var smallFiles []dt.RelFilepath
@@ -538,6 +659,7 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = m.cmds.requestNextFileContentCmd(smallFiles[0], smallFiles[1:])
 			cmds = appendCmd(cmds, cmd)
 		}
+		return m, tea.Batch(cmds...)
 
 	// ========================================================================
 	// Background Loading Handlers (Sequential, Event-Driven)
@@ -570,11 +692,11 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Check if already cached (user may have requested it manually)
 		if !m.commitPlan.HasFile(msg.path) {
 			// Load file content
-			content, yOffset, err := loadFileContent(m.UserRepo.Root, msg.path)
+			content, yOffset, err := loadFileContent(m.UserRepo.Root, msg.path, m.palette.System.StatusError)
 			if err == nil {
 				// Cache it (no need to show in UI, just background caching)
 				// Cache update happens synchronously in Update(), no race conditions
-				file := bubbletree.NewFile(msg.path, &content).
+				file := teatree.NewFile(msg.path, &content).
 					WithData(gompkg.NewFileData(gitutils.NewFileStatus())).
 					WithYOffset(yOffset)
 				m.commitPlan.SetFile(file)
@@ -611,10 +733,6 @@ end:
 	return m, tea.Batch(cmds...)
 }
 
-var (
-	ErrLoadingFile = errors.New("error loading file")
-)
-
 //goland:noinspection GoAssignmentToReceiver
 func (m FileIntentModel) changeIntent(msg changeIntentMsg) FileIntentModel {
 	var nodeType string
@@ -635,67 +753,93 @@ func (m FileIntentModel) changeIntent(msg changeIntentMsg) FileIntentModel {
 }
 
 // View renders the model (implements tea.Model)
-func (m FileIntentModel) View() string {
-	m.Logger.Info("FileIntentModel.View()")
-	// Check for errors
-	if m.Err != nil {
-		if errors.Is(m.Err, ErrNoChangedFiles) {
-			return "No changed files to display.\n\nPress q to quit."
-		}
-		return fmt.Sprintf("Error: %v\n\nPress q to quit.", m.Err)
-	}
-
+// View implements tea.Model (FOLLOWS ClearPath)
+//
+//goland:noinspection GoAssignmentToReceiver
+func (m FileIntentModel) View() (result tea.View) {
 	var sb strings.Builder
+	var leftBorderColor color.Color
+	var rightBorderColor color.Color
+	var leftPane string
+	var actualLeftWidth int
+	var rightWidth int
+	var basePaneStyle lipgloss.Style
+	var rightPane string
+	var body string
+	var view string
+	var w, h int
+
+	m.Logger.Info("FileIntentModel.View()")
+
+	// Check for errors
+	if m.Err != nil && errors.Is(m.Err, ErrNoChangedFiles) {
+		result = tea.NewView("No changed files to display.\n\nPress q to quit.")
+		goto end
+	}
+	if m.Err != nil {
+		result = tea.NewView(fmt.Sprintf("Error: %v\n\nPress q to quit.", m.Err))
+		goto end
+	}
 
 	// Calculate border colors based on focus
-	leftBorderColor := GrayColor
-	rightBorderColor := GrayColor
+	leftBorderColor = m.palette.System.Border
+	rightBorderColor = m.palette.System.Border
 
 	if m.FocusPane == LeftPane {
-		leftBorderColor = CyanColor
-	} else if m.FocusPane == RightPane {
-		rightBorderColor = CyanColor
+		leftBorderColor = m.palette.System.FocusBorder
+	}
+	if m.FocusPane == RightPane {
+		rightBorderColor = m.palette.System.FocusBorder
 	}
 
-	// Create styled panes
-	basePaneStyle := lipgloss.NewStyle().
+	// Set border color on the self-framed tree before rendering
+	m.FolderTree = m.FolderTree.SetBorderColor(leftBorderColor)
+	leftPane = m.FolderTree.View().Content
+
+	// Compute right pane width from ACTUAL rendered left pane width.
+	// This is robust against any measurement discrepancy in lipgloss v2.
+	actualLeftWidth = lipgloss.Width(leftPane)
+	rightWidth = m.terminalWidth - actualLeftWidth
+
+	// Right pane style (still externally managed)
+	basePaneStyle = lipgloss.NewStyle().
 		BorderStyle(lipgloss.RoundedBorder()).
-		Height(m.PaneInnerHeight())
+		Height(m.PaneHeight())
 
-	leftPane := basePaneStyle.
-		PaddingLeft(1).
-		PaddingRight(1).
-		BorderForeground(lipgloss.Color(leftBorderColor)).
-		Render(m.FolderTree.View())
-
-	// Render right pane based on view type
-	var rightPane string
 	switch {
 	case m.IsContentView:
-		// File content needs a pane wrapper with borders
-		// basePaneStyle already has Height set to PaneInnerHeight(), don't override
+		// v2: Width() = total rendered width. rendered = Width.
+		// Content = Width - borders(2) - padding(1) = rightWidth - 3.
+		// Size viewport to inner content width so lines aren't truncated.
+		m.FileContent = m.FileContent.SetSize(rightWidth-3, m.PaneInnerHeight())
 		rightPane = basePaneStyle.
-			Width(m.RightPaneWidth()).
+			Width(rightWidth).
 			PaddingLeft(1).
-			BorderForeground(lipgloss.Color(rightBorderColor)).
-			Render(m.FileContent.View())
+			BorderForeground(rightBorderColor).
+			Render(m.FileContent.View().Content)
 	case m.FilesTable.Ready():
-		w, h := m.RightPaneInnerWidth(), m.PaneHeight()
-		// Table already has its own borders - render directly
+		// Table manages its own borders. SetSize(w,h) = total rendered area.
+		// Wrapper has no border, so Width(w) → rendered = w.
+		w, h = rightWidth, m.PaneHeight()
 		m.FilesTable = m.FilesTable.SetBorderColor(rightBorderColor).SetSize(w, h)
-		rightPane = m.FilesTable.View()
+		rightPane = lipgloss.NewStyle().
+			Width(w).
+			Height(h).
+			Render(m.FilesTable.View().Content)
 	}
 
-	body := lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane)
+	switch {
+	case leftPane == "":
+		body = rightPane
+	case rightPane == "":
+		body = leftPane
+	default:
+		body = lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane)
+	}
 
 	sb.WriteString(body)
 
-	view := sb.String()
-
-	// Overlay non-leaf dependency warning if module has dependencies
-	if m.hasDependencies {
-		view = m.overlayDependencyWarning(view)
-	}
+	view = sb.String()
 
 	// Overlay modals if open (modals handle their own rendering and positioning)
 	if m.confirmApplyModal.IsOpen() {
@@ -708,50 +852,14 @@ func (m FileIntentModel) View() string {
 		view = m.verifyWarningModal.OverlayModal(view)
 	}
 
-	return view
+	result = tea.NewView(view)
+
+end:
+	return result
 }
 
-// overlayDependencyWarning overlays the "DEPENDENCIES IN-FLUX" warning over the bottom border of the tree view
-func (m FileIntentModel) overlayDependencyWarning(mainView string) string {
-	warningText := "DEPENDENCIES IN-FLUX"
-
-	// Style the warning text with yellow background and black text for visibility
-	warningStyle := lipgloss.NewStyle().
-		Background(lipgloss.Color("220")). // Yellow background
-		Foreground(lipgloss.Color("0")).   // Black text
-		Bold(true).
-		Padding(0, 1) // Add padding on left/right
-
-	styledWarning := warningStyle.Render(warningText)
-
-	// Calculate position: over the bottom border of the left pane (tree)
-	// The tree pane height is PaneHeight(), so the bottom border is at that row
-	// We want to position it centered horizontally in the left pane
-	mainLines := strings.Split(mainView, "\n")
-	mainHeight := len(mainLines)
-
-	// Position at the bottom border of the tree (last row of tree pane)
-	row := m.PaneHeight() - 1
-	if row < 0 {
-		row = 0
-	}
-	if row >= mainHeight {
-		row = mainHeight - 1
-	}
-
-	// Center horizontally in the left pane
-	leftPaneWidth := m.LeftPaneWidth()
-	warningWidth := lipgloss.Width(styledWarning)
-	col := (leftPaneWidth - warningWidth) / 2
-	if col < 0 {
-		col = 0
-	}
-
-	return bubblemodal.OverlayModal(mainView, styledWarning, row, col)
-}
-
+// CanView implements StackViewer - returns true if model is initialized and ready
 // Ready  returns true if this model is ready to accept update messages
-// CanView implements UIViewer - returns true if model is initialized and ready
 func (m FileIntentModel) CanView() bool {
 	return m.Logger != nil &&
 		m.HasDimensions() &&
@@ -759,11 +867,11 @@ func (m FileIntentModel) CanView() bool {
 		m.FolderTree.HasTree()
 }
 
-// GetKeyBindings implements UIViewer - returns view-specific key bindings
-func (m FileIntentModel) GetKeyBindings() []bubbleutils.KeyMeta {
-	return []bubbleutils.KeyMeta{
+// GetKeyBindings implements StackViewer - returns view-specific key bindings
+func (m FileIntentModel) GetKeyBindings() []teautils.KeyMeta {
+	return []teautils.KeyMeta{
 		{
-			ID:             bubbleutils.MustParseKeyIdentifier("file-intent.tab"),
+			ID:             teautils.MustParseKeyIdentifier("file-intent.tab"),
 			Binding:        m.Keys.TogglePane,
 			StatusBar:      true,
 			StatusBarLabel: "Switch pane",
@@ -772,7 +880,7 @@ func (m FileIntentModel) GetKeyBindings() []bubbleutils.KeyMeta {
 			HelpText:       "Switch between tree and content panes",
 		},
 		{
-			ID:             bubbleutils.MustParseKeyIdentifier("file-intent.back"),
+			ID:             teautils.MustParseKeyIdentifier("file-intent.back"),
 			Binding:        m.Keys.Back,
 			StatusBar:      true,
 			StatusBarLabel: "Back",
@@ -781,16 +889,16 @@ func (m FileIntentModel) GetKeyBindings() []bubbleutils.KeyMeta {
 			HelpText:       "Return to commit targets view",
 		},
 		{
-			ID:             bubbleutils.MustParseKeyIdentifier("file-intent.review-commits"),
-			Binding:        m.Keys.ReviewCommits,
+			ID:             teautils.MustParseKeyIdentifier("file-intent.commits"),
+			Binding:        m.Keys.Commits,
 			StatusBar:      true,
-			StatusBarLabel: "Review",
+			StatusBarLabel: "Commits",
 			HelpModal:      true,
 			Category:       "Navigation",
-			HelpText:       "Enter commit review mode to organize changes into commits",
+			HelpText:       "Drill down to organize changes into commits",
 		},
 		{
-			ID:        bubbleutils.MustParseKeyIdentifier("file-intent.commit"),
+			ID:        teautils.MustParseKeyIdentifier("file-intent.commit"),
 			Binding:   m.Keys.Commit,
 			StatusBar: false,
 			HelpModal: true,
@@ -798,7 +906,7 @@ func (m FileIntentModel) GetKeyBindings() []bubbleutils.KeyMeta {
 			HelpText:  "Mark file for inclusion in next commit",
 		},
 		{
-			ID:        bubbleutils.MustParseKeyIdentifier("file-intent.omit"),
+			ID:        teautils.MustParseKeyIdentifier("file-intent.omit"),
 			Binding:   m.Keys.Omit,
 			StatusBar: false,
 			HelpModal: true,
@@ -806,7 +914,7 @@ func (m FileIntentModel) GetKeyBindings() []bubbleutils.KeyMeta {
 			HelpText:  "Omit file from commit (no action)",
 		},
 		{
-			ID:        bubbleutils.MustParseKeyIdentifier("file-intent.ignore"),
+			ID:        teautils.MustParseKeyIdentifier("file-intent.ignore"),
 			Binding:   m.Keys.Ignore,
 			StatusBar: false,
 			HelpModal: true,
@@ -814,7 +922,7 @@ func (m FileIntentModel) GetKeyBindings() []bubbleutils.KeyMeta {
 			HelpText:  "Add file pattern to .gitignore",
 		},
 		{
-			ID:        bubbleutils.MustParseKeyIdentifier("file-intent.exclude"),
+			ID:        teautils.MustParseKeyIdentifier("file-intent.exclude"),
 			Binding:   m.Keys.Exclude,
 			StatusBar: false,
 			HelpModal: true,
@@ -822,7 +930,7 @@ func (m FileIntentModel) GetKeyBindings() []bubbleutils.KeyMeta {
 			HelpText:  "Add file pattern to .git/info/exclude",
 		},
 		{
-			ID:        bubbleutils.MustParseKeyIdentifier("file-intent.save"),
+			ID:        teautils.MustParseKeyIdentifier("file-intent.save"),
 			Binding:   m.Keys.Save,
 			StatusBar: false,
 			HelpModal: true,
@@ -830,33 +938,22 @@ func (m FileIntentModel) GetKeyBindings() []bubbleutils.KeyMeta {
 			HelpText:  "Manually save commit plan to disk",
 		},
 		{
-			ID:             bubbleutils.MustParseKeyIdentifier("file-intent.verify"),
-			Binding:        m.Keys.Verify,
-			StatusBar:      true,
-			StatusBarLabel: "Verify",
-			HelpModal:      true,
-			Category:       "Actions",
-			HelpText:       "Run verification (vet, test, lint)",
+			ID:        teautils.MustParseKeyIdentifier("file-intent.verify"),
+			Binding:   m.Keys.Verify,
+			StatusBar: false,
+			HelpModal: true,
+			Category:  "Actions",
+			HelpText:  "Run verification (vet, test, lint)",
 		},
 	}
 }
 
-// StatusMenuItems implements UIViewer - returns dynamic status bar menu items.
-func (m FileIntentModel) StatusMenuItems() []bubblestatus.MenuItem {
-	return []bubblestatus.MenuItem{
-		bubblestatus.NewMenuItemFromBinding(m.Keys.TogglePane, "Switch pane"),
-		bubblestatus.NewMenuItemFromBinding(m.Keys.Back, "Back"),
-		bubblestatus.NewMenuItemFromBinding(m.Keys.ReviewCommits, "Review"),
-		bubblestatus.NewMenuItemFromBinding(m.Keys.Verify, "Verify"),
-	}
-}
-
-// StatusIndicators implements UIViewer - returns right-side status indicators.
-func (m FileIntentModel) StatusIndicators() (indicators []bubblestatus.StatusIndicator) {
+// StatusIndicators implements StackViewer - returns right-side status indicators.
+func (m FileIntentModel) StatusIndicators() (indicators []teastatus.StatusIndicator) {
 	if m.hasDependencies {
-		indicators = append(indicators, bubblestatus.StatusIndicator{
+		indicators = append(indicators, teastatus.StatusIndicator{
 			Text:  "DEPS IN-FLUX",
-			Style: lipgloss.NewStyle().Foreground(lipgloss.Color("220")), // Yellow
+			Style: m.palette.System.StatusWarn.Foreground(),
 		})
 	}
 	return indicators
@@ -868,13 +965,13 @@ func (m FileIntentModel) HasDimensions() bool {
 	return m.terminalWidth > 0 && m.terminalHeight > 0
 }
 
-// Resize updates the sizes of the layout'a components
+// Resize updates the sizes of the layout's components
 func (m FileIntentModel) Resize() FileIntentModel {
 	m.Logger.Info("FileIntentModel.Resize()")
-	m.FolderTree = m.FolderTree.SetSize(m.LeftPaneWidth(), m.PaneInnerHeight())
-	m.FileContent = m.FileContent.SetSize(m.RightPaneInnerWidth(), m.PaneInnerHeight())
+	m.FolderTree = m.FolderTree.SetSize(m.LeftPaneWidth(), m.PaneHeight())
+	m.FileContent = m.FileContent.SetSize(m.RightPaneWidth(), m.PaneInnerHeight())
 	if !m.IsContentView {
-		m.FilesTable = m.FilesTable.SetSize(m.RightPaneInnerWidth(), m.PaneHeight())
+		m.FilesTable = m.FilesTable.SetSize(m.RightPaneWidth(), m.PaneHeight())
 	}
 	// Resize modals
 	m.confirmApplyModal = m.confirmApplyModal.SetSize(m.terminalWidth, m.terminalHeight)
@@ -883,33 +980,16 @@ func (m FileIntentModel) Resize() FileIntentModel {
 	return m
 }
 
-// LeftPaneWidth returns the width for the left tree pane.
+// LeftPaneWidth returns the total width for the left tree pane (including frame chrome).
 func (m FileIntentModel) LeftPaneWidth() int {
-	return m.FolderTree.LayoutWidth()
+	return m.FolderTree.RequiredWidth()
 }
 
-// RightPaneWidth returns the total width for the right pane including chrome.
-// Used when rendering file content (which needs explicit width for pane wrapper).
+// RightPaneWidth returns the width for the right pane.
 //
-// Calculation: terminalWidth - leftPaneWidth - LeftPaneChromeWidth
+// Calculation: terminalWidth - leftPaneWidth (which includes frame chrome)
 func (m FileIntentModel) RightPaneWidth() int {
-	return m.terminalWidth - m.LeftPaneWidth() - LeftPaneChromeWidth
-}
-
-// RightPaneInnerWidth returns the width for the right content/table pane.
-//
-// Calculation: terminalWidth - leftPaneWidth - LeftPaneChromeWidth + empiricalOffset
-// - empiricalOffset (+2): lipgloss version mismatch between v1.1.0 and v0.5.0
-//
-// IMPORTANT: The +2 offset is empirically determined due to lipgloss version mismatch:
-// - Project uses lipgloss v1.1.0
-// - bubble-table uses lipgloss v0.5.0
-// - Border/padding calculations differ between versions
-//
-// When bubble-table is updated to lipgloss v2, this may need adjustment.
-func (m FileIntentModel) RightPaneInnerWidth() int {
-	const empiricalOffset = 2 // lipgloss version mismatch compensation
-	return m.terminalWidth - m.LeftPaneWidth() - LeftPaneChromeWidth + empiricalOffset
+	return m.terminalWidth - m.LeftPaneWidth()
 }
 
 // PaneHeight returns the full pane height (outer, including borders).
@@ -951,9 +1031,14 @@ end:
 
 // GetFileIntent gets the intent for a file path
 // Respects CommitScope:
+// - Multi-companion mode: uses CommitPlan directly (files span multiple filesets)
 // - ModuleScope: uses current planFileset only
 // - RepoScope: finds which module the file belongs to, or uses repo-level Files if not in any module
 func (m FileIntentModel) GetFileIntent(path dt.RelFilepath) (fi gomion.FileIntent) {
+	if len(m.commitGroupPaths) > 0 {
+		fi = m.commitPlan.GetFileIntent(path)
+		goto end
+	}
 	if m.commitPlan.CommitScope == gomion.ModuleScope {
 		fi = m.planFileset.GetFileIntent(path)
 		goto end
@@ -965,11 +1050,16 @@ end:
 
 // SetFileIntent updates the intent for a file path (mutates map in-place).
 // Respects CommitScope:
+// - Multi-companion mode: uses CommitPlan directly (files span multiple filesets)
 // - ModuleScope: updates current planFileset only
 // - RepoScope: finds which module the file belongs to, or uses repo-level Files if not in any module
 // The map is accessed via pointer, so changes are visible to all callbacks.
 // For recursive updates (directories), handle at call site.
 func (m FileIntentModel) SetFileIntent(path dt.RelFilepath, fi gomion.FileIntent) FileIntentModel {
+	if len(m.commitGroupPaths) > 0 {
+		m.commitPlan.SetFileIntent(path, fi)
+		goto end
+	}
 	if m.commitPlan.CommitScope == gomion.ModuleScope {
 		m.planFileset.SetFileIntent(path, fi)
 		goto end
@@ -977,6 +1067,25 @@ func (m FileIntentModel) SetFileIntent(path dt.RelFilepath, fi gomion.FileIntent
 	m.commitPlan.SetFileIntent(path, fi)
 end:
 	return m
+}
+
+// filterFilesByScope filters a list of file paths using ModuleScope/CommitGroupScope.
+// In commit group mode, filters to files belonging to any group member.
+// Otherwise returns all files unchanged.
+func (m FileIntentModel) filterFilesByScope(files []dt.RelFilepath) (filtered []dt.RelFilepath) {
+	if len(m.commitGroupPaths) == 0 {
+		filtered = files
+		goto end
+	}
+
+	filtered = func() []dt.RelFilepath {
+		source := &gompkg.PlanFilesetScopeSource{Filesets: m.commitPlan.Filesets}
+		group := gogit.ComputeCommitGroupScope(m.commitGroupPaths, source)
+		return group.FilterFiles(files)
+	}()
+
+end:
+	return filtered
 }
 
 func (m FileIntentModel) Context() context.Context {
@@ -1006,8 +1115,6 @@ func (m FileIntentModel) togglePane() FileIntentModel {
 	return m
 }
 
-var ErrFileMissingFromCommitPlan = errors.New("file missing from commit plan")
-
 // WithUpdatedYOffset updates the cached scroll position for a file
 func (m FileIntentModel) WithUpdatedYOffset(path dt.RelFilepath, yOffset int) (_ FileIntentModel, err error) {
 
@@ -1036,7 +1143,7 @@ func (m FileIntentModel) handleLeftPaneFocus(msg tea.Msg) (_ FileIntentModel, cm
 	// Remember previous selection BEFORE delegating to tree
 	previousNode := m.FolderTree.FocusedNode()
 
-	m.Logger.Info("bubbletree.Update()", teaMsgAttrs(msg))
+	m.Logger.Info("teatree.handleLeftPaneFocus()", teaMsgAttrs(msg))
 	// Delegate message to tree (may change selection)
 	m.FolderTree, cmd = m.FolderTree.Update(msg)
 
@@ -1047,6 +1154,9 @@ func (m FileIntentModel) handleLeftPaneFocus(msg tea.Msg) (_ FileIntentModel, cm
 	// This prevents the message feedback loop: loadDirectoryViewMsg won't trigger another loadDirectoryViewMsg
 	if currentNode == previousNode {
 		m.Logger.Info("FileIntentModel.handleLeftPaneFocus()", "node_status", "unchanged")
+		if !m.FilesTable.Ready() {
+			cmd = tea.Batch(cmd, m.requestDirectoryViewCmd(currentNode))
+		}
 		return m, cmd // Selection unchanged, no need to check/load
 	}
 	m.Logger.Info("FileIntentModel.handleLeftPaneFocus()", "node_status", "changed")
@@ -1132,7 +1242,7 @@ func (m FileIntentModel) handleRightPaneFocus(msg tea.Msg) (FileIntentModel, tea
 // intent for that file or all descendent files in a directory.
 func (m FileIntentModel) requestIntentChangeCmd(fd gomion.FileIntent) (cmd tea.Cmd) {
 
-	var node *bubbletree.Node[bubbletree.File]
+	var node *teatree.Node[teatree.File]
 	method := "FileIntentModel.requestIntentChangeCmd()"
 
 	m.Logger.Info(method, "file_intent", fd)
@@ -1170,7 +1280,7 @@ end:
 
 func keyMsgString(msg tea.Msg) (key string) {
 	// Handle intent change keys (c/o/g/e)
-	keyMsg, err := dtx.AssertType[tea.KeyMsg](msg)
+	keyMsg, err := dtx.AssertType[tea.KeyPressMsg](msg)
 	if err != nil {
 		goto end
 	}
@@ -1179,77 +1289,159 @@ end:
 	return key
 }
 
-// OnEnter implements UIViewer - called when view becomes active
+// OnEnter implements StackViewer - called when view becomes active
 func (m FileIntentModel) OnEnter() tea.Cmd {
+	if m.FolderTree.HasTree() {
+		// Re-entering from cache — just refresh table row styling
+		// (intents may have changed in BatchAssignment).
+		// refreshTable() reads cursor position from the existing grid,
+		// so row and column position are preserved automatically.
+		// Note: clearScreenCmd is already sent by app_model's DrillDown/DrillUp handlers.
+		return m.cmds.refreshTableCmd()
+	}
 	return m.Init()
 }
 
-// OnExit implements UIViewer - called when view becomes inactive
+// OnExit implements StackViewer - called when view becomes inactive
 func (m FileIntentModel) OnExit() tea.Cmd {
-	return nil
+	// Trigger immediate save to ensure all pending intent changes are persisted.
+	// Without this, debounced saves (3s timer) may not fire if the user exits quickly.
+	return func() tea.Msg {
+		return saveCommitPlanMsg{
+			repoRoot:   m.UserRepo.Root,
+			modRelPath: m.modulePath,
+			showAlert:  false,
+		}
+	}
 }
 
-// CanDrillDown implements UIViewer - FileIntentModel can drill down to BatchAssignmentUI
+// Breadcrumb implements StackViewer.
+func (m FileIntentModel) Breadcrumb() teacrumbs.Crumb {
+	text := string(m.goModulePath)
+	if text == "" {
+		// Fallback if go.mod wasn't readable
+		text = string(m.modulePath)
+		if text == "" {
+			text = string(m.UserRepo.Root.Base())
+		}
+	}
+	// Short: use last path segment of the module path
+	short := text
+	idx := strings.LastIndex(text, "/")
+	if idx >= 0 {
+		short = text[idx+1:]
+	}
+	return teacrumbs.NewCrumb(text, &teacrumbs.CrumbArgs{Short: short})
+}
+
+// CanDrillDown implements StackViewer - FileIntentModel can drill down to BatchAssignmentUI
 func (m FileIntentModel) CanDrillDown() bool {
 	return true
 }
 
-// CanDrillUp implements UIViewer - can always go back
+// CanDrillUp implements StackViewer - can always go back
 func (m FileIntentModel) CanDrillUp() bool {
 	return true
 }
 
-// HandleDrillDown implements UIViewer - creates BatchAssignmentModel for batch assignment
-func (m FileIntentModel) HandleDrillDown(msg DrillDownMsg, ctx AppDrillDownContext) (viewer UIViewer, err error) {
+// HandleDrillDown implements StackViewer - creates BatchAssignmentModel for batch assignment
+func (m FileIntentModel) HandleDrillDown(msg DrillDownMsg, args DrillDownArgs) (viewer StackViewer, err error) {
 	var review *gompkg.CommitReview
 	var reviewModel BatchAssignmentModel
 	var cfgPlan *gomcfg.CommitPlanV1
+	var commitFiles []dt.RelFilepath
 
 	switch msg.Selector {
 	case BatchAssignmentUI:
-		// Use CommitReview from runtime CommitPlan (may be nil if not loaded yet)
-		review = m.commitPlan.CommitReview
+		// Use CommitReview from runtime CommitPlan for this module (may be nil if not loaded yet)
+		review = m.commitPlan.GetCommitReview(m.modulePath)
+
+		// If existing review, reconcile against current files
+		if review != nil {
+			// Prune files that were committed or removed
+			_, err = review.PruneStaleFiles(m.commitPlan.Files)
+			if err != nil {
+				goto end
+			}
+		}
 
 		// If no existing review, check config layer or create new
 		if review == nil {
-			// Convert to config layer to check for persisted CommitReview
+			// Convert to config layer to check for persisted CommitReview for this module
 			cfgPlan = m.commitPlan.ToConfigV1()
 
-			if cfgPlan.CommitReview == nil {
-				// Get files marked for commit
-				commitFiles := m.commitPlan.GetFilesWithIntent(gomion.CommitIntent)
+			// Look up this module's review in the config layer
+			var cfgReview *gomcfg.CommitReviewDataV1
+			for i := range cfgPlan.CommitReviews {
+				if cfgPlan.CommitReviews[i].ModulePath == string(m.modulePath) {
+					cfgReview = &cfgPlan.CommitReviews[i]
+					break
+				}
+			}
+
+			switch cfgReview {
+			case nil:
+				commitFiles = m.commitPlan.GetFilesWithIntent(gomion.CommitIntent)
+				commitFiles = m.filterFilesByScope(commitFiles)
 				if len(commitFiles) == 0 {
 					err = NewErr(ErrNoFilesMarkedCommit, "no files marked for commit")
 					goto end
 				}
-				// Create new commit review with initial take containing commit files
-				review = gompkg.NewCommitReviewWithFiles(m.UserRepo.Root, m.modulePath, commitFiles)
-			} else {
-				// Parse existing commit review from config
-				review, err = gompkg.ParseCommitReview(cfgPlan.CommitReview, m.UserRepo.Root, m.modulePath)
+				review = gompkg.NewCommitReview(m.UserRepo.Root, m.modulePath, &gompkg.CommitReviewArgs{
+					Files: commitFiles,
+				})
+			default:
+				review, err = gompkg.ParseCommitReview(cfgReview, m.UserRepo.Root, m.modulePath)
 				if err != nil {
 					err = NewErr(ErrParsingCommitReview, err)
+					goto end
+				}
+				_, err = review.PruneStaleFiles(m.commitPlan.Files)
+				if err != nil {
 					goto end
 				}
 			}
 
 			// Store review in CommitPlan so it gets saved
-			m.commitPlan.CommitReview = review
-			ctx.Logger.Info("HandleDrillDown: set commitPlan.CommitReview",
+			m.commitPlan.SetCommitReview(m.modulePath, review)
+			args.Logger.Info("HandleDrillDown: set commitPlan.CommitReview",
 				"repo_root", m.UserRepo.Root,
+				"module_path", m.modulePath,
 				"num_batches", len(review.Batches))
+		}
+
+		// Get current commit-intent files for loading into fileBlocks
+		// (files not in any group will appear under "Not Assigned")
+		commitFiles = m.commitPlan.GetFilesWithIntent(gomion.CommitIntent)
+		commitFiles = m.filterFilesByScope(commitFiles)
+
+		// Prune review's file assignments to only contain in-scope files.
+		// Without this, files from out-of-scope modules (e.g., appinfo/test, dtx/test)
+		// leak into the BatchAssignment UI via review.ActiveBatch().FileAssignments.
+		if len(m.commitGroupPaths) > 0 {
+			scopedFiles := make(map[dt.RelFilepath]*gompkg.FileEntry, len(commitFiles))
+			for _, fp := range commitFiles {
+				if entry, ok := m.commitPlan.Files[fp]; ok {
+					scopedFiles[fp] = entry
+				}
+			}
+			review.PruneStaleFiles(scopedFiles)
 		}
 
 		// Create BatchAssignmentModel
 		reviewModel, err = NewBatchAssignmentModel(BatchAssignmentModelArgs{
-			Context:    ctx.Context,
-			Logger:     ctx.Logger,
-			Repo:       m.UserRepo,
-			ModulePath: m.modulePath,
-			Review:     review,
-			Width:      ctx.Width,
-			Height:     ctx.Height,
-			IsVerified: msg.IsVerified, // Pass through verification state
+			Context:     args.Context,
+			Logger:      args.Logger,
+			Repo:        m.UserRepo,
+			ModulePath:  m.modulePath,
+			Review:      review,
+			CommitFiles: commitFiles,
+			Palette:     args.Palette,
+			Theme:       args.Theme,
+			Width:       args.Width,
+			Height:      args.Height,
+			IsVerified:  msg.IsVerified, // Pass through verification state
+			KeyRegistry: args.KeyRegistry,
 		})
 		if err != nil {
 			err = NewErr(ErrCreatingBatchAssignment, err)
@@ -1266,12 +1458,12 @@ end:
 	return viewer, err
 }
 
-// ContentHeight implements UIViewer - returns height needed for content
+// ContentHeight implements StackViewer - returns height needed for content
 func (m FileIntentModel) ContentHeight() int {
 	return m.terminalHeight
 }
 
-// ContentWidth implements UIViewer - returns width needed for content
+// ContentWidth implements StackViewer - returns width needed for content
 func (m FileIntentModel) ContentWidth() int {
 	return m.terminalWidth
 }
@@ -1464,7 +1656,7 @@ func (m FileIntentModel) collectExpandedNodeIDs() map[string]bool {
 }
 
 // collectExpandedFromNode recursively walks a node and its children, collecting expanded node IDs
-func (m FileIntentModel) collectExpandedFromNode(node *bubbletree.FileNode, expandedIDs map[string]bool) {
+func (m FileIntentModel) collectExpandedFromNode(node *teatree.FileNode, expandedIDs map[string]bool) {
 	if node == nil {
 		return
 	}
@@ -1499,7 +1691,7 @@ func (m FileIntentModel) restoreTreeState(expandedNodeIDs map[string]bool, focus
 }
 
 // restoreExpandedState recursively walks a node and restores expansion state from the saved IDs
-func (m FileIntentModel) restoreExpandedState(node *bubbletree.FileNode, expandedNodeIDs map[string]bool) {
+func (m FileIntentModel) restoreExpandedState(node *teatree.FileNode, expandedNodeIDs map[string]bool) {
 	if node == nil {
 		return
 	}
@@ -1530,14 +1722,14 @@ func (m FileIntentModel) removeDeletedFilesFromTree() {
 	}
 
 	// Walk tree and collect nodes to remove
-	var nodesToRemove []*bubbletree.FileNode
+	var nodesToRemove []*teatree.FileNode
 	for _, root := range tree.Nodes() {
 		m.collectNodesToRemove(root, existingFiles, &nodesToRemove)
 	}
 
 	// Check if focused node will be removed - if so, find a safe fallback
 	focusedNode := tree.FocusedNode()
-	var newFocusNode *bubbletree.FileNode
+	var newFocusNode *teatree.FileNode
 	if focusedNode != nil && m.nodeWillBeRemoved(focusedNode, nodesToRemove) {
 		// Try to find a sibling, parent, or any other valid node
 		newFocusNode = m.findSafeFocusNode(focusedNode, nodesToRemove)
@@ -1561,7 +1753,7 @@ func (m FileIntentModel) removeDeletedFilesFromTree() {
 }
 
 // collectNodesToRemove recursively finds file nodes that should be removed
-func (m FileIntentModel) collectNodesToRemove(node *bubbletree.FileNode, existingFiles map[dt.RelFilepath]bool, toRemove *[]*bubbletree.FileNode) {
+func (m FileIntentModel) collectNodesToRemove(node *teatree.FileNode, existingFiles map[dt.RelFilepath]bool, toRemove *[]*teatree.FileNode) {
 	if node == nil {
 		return
 	}
@@ -1581,7 +1773,7 @@ func (m FileIntentModel) collectNodesToRemove(node *bubbletree.FileNode, existin
 }
 
 // removeNode removes a node from its parent and cleans up empty directories
-func (m FileIntentModel) removeNode(node *bubbletree.FileNode) {
+func (m FileIntentModel) removeNode(node *teatree.FileNode) {
 	if node == nil || node.IsRoot() {
 		return
 	}
@@ -1601,7 +1793,7 @@ func (m FileIntentModel) removeNode(node *bubbletree.FileNode) {
 }
 
 // nodeWillBeRemoved checks if a node is in the removal list
-func (m FileIntentModel) nodeWillBeRemoved(node *bubbletree.FileNode, nodesToRemove []*bubbletree.FileNode) bool {
+func (m FileIntentModel) nodeWillBeRemoved(node *teatree.FileNode, nodesToRemove []*teatree.FileNode) bool {
 	for _, n := range nodesToRemove {
 		if n.ID() == node.ID() {
 			return true
@@ -1612,7 +1804,7 @@ func (m FileIntentModel) nodeWillBeRemoved(node *bubbletree.FileNode, nodesToRem
 
 // findSafeFocusNode finds an appropriate node to focus when current node is being removed
 // Priority: next sibling, prev sibling, parent, any visible node not being removed
-func (m FileIntentModel) findSafeFocusNode(currentNode *bubbletree.FileNode, nodesToRemove []*bubbletree.FileNode) *bubbletree.FileNode {
+func (m FileIntentModel) findSafeFocusNode(currentNode *teatree.FileNode, nodesToRemove []*teatree.FileNode) *teatree.FileNode {
 	parent := currentNode.Parent()
 	if parent == nil {
 		return nil
@@ -1709,4 +1901,107 @@ func (m FileIntentModel) computeCurrentFilesHash() string {
 	// Get all files marked for commit
 	commitFiles := m.commitPlan.GetFilesWithIntent(gomion.CommitIntent)
 	return gompkg.ComputeStagingHash(commitFiles)
+}
+
+// =============================================================================
+// VerifiedStateUpdater implementation
+// =============================================================================
+
+// WithVerified updates the verification state on this view.
+func (m FileIntentModel) WithVerified(verified bool) StackViewer {
+	m.isVerified = verified
+	return m
+}
+
+// =============================================================================
+// GuideDataProvider implementation
+// =============================================================================
+
+// BuildGuideData returns context-aware workflow guidance for the file intent view.
+func (m FileIntentModel) BuildGuideData() (data teaguide.GuideData) {
+	var recommended []teaguide.GuideItem
+	var available []teaguide.GuideItem
+	var blocked []teaguide.GuideItem
+	var hasCommitFiles bool
+
+	data.Title = "What's Next?"
+
+	// Check if any files are marked for commit
+	if m.commitPlan != nil {
+		commitFiles := m.commitPlan.GetFilesWithIntent(gomion.CommitIntent)
+		hasCommitFiles = len(commitFiles) > 0
+	}
+
+	switch {
+	case !hasCommitFiles:
+		// No files marked for commit — recommend assigning intents
+		recommended = append(recommended, teaguide.GuideItem{
+			KeyDisplay: "[C/I/O/X]",
+			Label:      "Assign File Intents",
+			Prose:      "Select files in the tree and mark them: [C]ommit, [I]gnore, [O]mit, or e[X]clude. Files marked Commit will be included in the next commit.",
+		})
+		blocked = append(blocked, teaguide.GuideItem{
+			Label:       "Run verification",
+			BlockReason: "no files marked for commit",
+		})
+		blocked = append(blocked, teaguide.GuideItem{
+			Label:       "Review commits",
+			BlockReason: "no files marked for commit",
+		})
+
+	case !m.isVerified:
+		// Files marked but not verified
+		recommended = append(recommended, teaguide.GuideItem{
+			ActionKey:  "v",
+			KeyDisplay: "[V]",
+			Label:      "Verify",
+			Prose:      "Run verification (go mod tidy, vet, test, lint) before reviewing commits.",
+		})
+		// Review is possible but warned
+		available = append(available, teaguide.GuideItem{
+			ActionKey:  "enter",
+			KeyDisplay: "[Enter]",
+			Label:      "Review Commits (unverified)",
+		})
+
+	default:
+		// Verified — recommend reviewing commits
+		recommended = append(recommended, teaguide.GuideItem{
+			ActionKey:  "enter",
+			KeyDisplay: "[Enter]",
+			Label:      "Review Commits",
+			Prose:      "Verification passed. Enter to assign files to commit groups, generate messages, and commit.",
+		})
+	}
+
+	// Always-available actions (derived from key registry)
+	available = append(available,
+		teaguide.NewGuideItem(m.keyMeta("file-intent.tab"), nil),
+		teaguide.NewGuideItem(m.keyMeta("file-intent.back"), nil),
+		teaguide.NewGuideItem(m.keyMeta("app.refresh"), nil),
+		teaguide.NewGuideItem(m.keyMeta("app.help"), nil),
+	)
+
+	// Build sections
+	data.Sections = append(data.Sections, teaguide.GuideSection{
+		Priority: teaguide.PriorityRecommended,
+		Heading:  "Recommended",
+		Items:    recommended,
+	})
+	if len(available) > 0 {
+		data.Sections = append(data.Sections, teaguide.GuideSection{
+			Priority: teaguide.PriorityAvailable,
+			Heading:  "Also Available",
+			Items:    available,
+		})
+	}
+	if len(blocked) > 0 {
+		data.Sections = append(data.Sections, teaguide.GuideSection{
+			Priority: teaguide.PriorityBlocked,
+			Heading:  "Not Yet Available",
+			Items:    blocked,
+		})
+	}
+
+	return data
 }

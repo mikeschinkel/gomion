@@ -1,8 +1,10 @@
 package gomtui
 
 import (
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
+	"strings"
+
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 )
 
@@ -14,8 +16,9 @@ type FileIntentKeyMap struct {
 	TogglePane    key.Binding // tab - switch between left/right pane
 	ReversePane   key.Binding // shift+tab - switch panes in reverse
 	ApplyIgnore   key.Binding // alt+a - apply ignore/exclude intents
-	ReviewCommits key.Binding // r - review commits (drill down to BatchAssignmentUI)
+	Commits       key.Binding // enter - drill down to BatchAssignmentUI
 	Verify        key.Binding // v - run verification (vet, test, lint)
+	Refresh       key.Binding // ctrl+r - refresh table data
 
 	// FileIntent keys (linked to gomion.FileIntent byte constants)
 	Commit  key.Binding // c - mark file for commit
@@ -47,37 +50,41 @@ func DefaultFileIntentKeyMap() FileIntentKeyMap {
 			key.WithKeys("alt+a"),
 			key.WithHelp("alt+a", "apply ignore/exclude patterns"),
 		),
-		ReviewCommits: key.NewBinding(
-			key.WithKeys("r"),
-			key.WithHelp("r", "review commits"),
+		Commits: key.NewBinding(
+			key.WithKeys("enter"),
+			key.WithHelp("enter", "commits"),
 		),
 		Verify: key.NewBinding(
-			key.WithKeys("v"),
+			key.WithKeys("v", "V"),
 			key.WithHelp("v", "run verification"),
 		),
+		Refresh: key.NewBinding(
+			key.WithKeys("ctrl+r"),
+			key.WithHelp("ctrl+r", "refresh table"),
+		),
 
-		// FileIntent keys - bridge to byte constants
+		// FileIntent keys - bridge to byte constants (case-insensitive)
 		Commit: key.NewBinding(
-			key.WithKeys(string(gomion.CommitIntent)), // "c"
+			key.WithKeys(string(gomion.CommitIntent), strings.ToUpper(string(gomion.CommitIntent))),
 			key.WithHelp("c", "mark for commit"),
 		),
 		Omit: key.NewBinding(
-			key.WithKeys(string(gomion.OmitIntent)), // "o"
+			key.WithKeys(string(gomion.OmitIntent), strings.ToUpper(string(gomion.OmitIntent))),
 			key.WithHelp("o", "omit from commit"),
 		),
 		Ignore: key.NewBinding(
-			key.WithKeys(string(gomion.GitIgnoreIntent)), // "i"
+			key.WithKeys(string(gomion.GitIgnoreIntent), strings.ToUpper(string(gomion.GitIgnoreIntent))),
 			key.WithHelp("i", "add to .gitignore"),
 		),
 		Exclude: key.NewBinding(
-			key.WithKeys(string(gomion.GitExcludeIntent)), // "x"
+			key.WithKeys(string(gomion.GitExcludeIntent), strings.ToUpper(string(gomion.GitExcludeIntent))),
 			key.WithHelp("x", "add to .git/info/exclude"),
 		),
 	}
 }
 
 // IntentFromKeyMsg extracts a FileIntent from a key message if it matches an intent key
-func (k FileIntentKeyMap) IntentFromKeyMsg(msg tea.KeyMsg) (intent gomion.FileIntent, matched bool) {
+func (k FileIntentKeyMap) IntentFromKeyMsg(msg tea.KeyPressMsg) (intent gomion.FileIntent, matched bool) {
 	switch {
 	case key.Matches(msg, k.Commit):
 		return gomion.CommitIntent, true

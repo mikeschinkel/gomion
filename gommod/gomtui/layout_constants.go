@@ -32,11 +32,7 @@ const (
 	// Pane chrome (lipgloss borders)
 	PaneBorderLines = 2 // Top border + bottom borderq
 
-	// Left pane width chrome (FileIntentModel left pane)
-	// Empirically determined: borders + padding that affect width calculationsq
-	LeftPaneChromeWidth = 2
-
-	// Table chrome (bubble-table borders and headers)
+	// Table chrome (teagrid borders and headers)
 	TableBorderLines = 2 // Top border + bottom border
 	TableHeaderLines = 1 // Column headers row
 	TableFooterLines = 1 // Pagination footer (we hide this with WithFooterVisibility(false))
@@ -52,7 +48,7 @@ const (
 
 	// TableChromeLines is the total fixed overhead for table rendering.
 	// Used for: calculating how many data rows fit in table height
-	// Calculation: borders + headers (footer is hidden)
+	// Calculation: borders + headers + footer (footer is hidden but teagrid still allocates the line)
 	TableChromeLines = TableBorderLines + TableHeaderLines + TableFooterLines // = 4
 
 	// PaneHeightForDirectoryView is the overhead to subtract from terminal height

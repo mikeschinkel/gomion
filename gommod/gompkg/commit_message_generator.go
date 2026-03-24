@@ -60,7 +60,7 @@ func buildCommitMessagePrompt(req CommitMessageRequest) (prompt string, err erro
 	// Select template based on analysis results
 	tmplName = "templates/default.tmpl"
 	if req.AnalysisResults != nil {
-		if req.AnalysisResults.OverallVerdict == goutils.VerdictBreaking {
+		if req.AnalysisResults.OverallVerdict == goutils.FindingBreaking {
 			tmplName = "templates/breaking.tmpl"
 		}
 		// Format analysis results as markdown for AI

@@ -37,6 +37,79 @@ If yes to any of these, it probably belongs in Gomion.
 
 ---
 
+### Configurable gopls Version
+**Status:** 🔴 Not Started
+**Priority:** Low
+
+Currently `gopls check` runs via `go run golang.org/x/tools/gopls@latest`. For reproducibility, users may want to pin a specific version.
+
+**Proposed Solution**: Add configuration option similar to `LintVersion`:
+- Config field: `GoplsVersion` (e.g., `"v0.18.1"`)
+- Default: `"latest"` (current behavior)
+- Location: Same as other verification tool configs
+
+**When to Implement**:
+- If users report issues with `@latest` breaking builds
+- When adding general verification tool version configuration
+
+---
+
+### Enhanced Verification Log Viewer
+**Status:** 🔴 Not Started
+**Priority:** Medium
+
+The current verification log viewer is basic. Add features for better navigation and analysis of verification results.
+
+**Proposed Features**:
+
+1. **Tool Navigation (Jump Keys)**
+   - Quick jump to start of each tool's output (tidy, vet, test, lint, gopls)
+   - Keybindings: `1`=tidy, `2`=vet, `3`=test, `4`=lint, `5`=gopls (or similar)
+   - Visual markers/headers separating tool sections
+   - "Next tool" / "Previous tool" navigation (e.g., `]` / `[`)
+
+2. **Result Filtering**
+   - Toggle to hide passed results, showing only failures
+   - Filter by tool: show only vet output, only test output, etc.
+   - Filter by severity (errors only, warnings+errors, all)
+   - Search within output (highlight matches, jump between them)
+
+3. **Export & External Editor**
+   - Save verification output to text file
+   - Open in external editor (respects `$EDITOR` or configurable)
+   - Export formats: plain text, with ANSI colors stripped, markdown
+   - Quick copy of specific error lines to clipboard
+
+4. **Additional Enhancements** (Lower Priority)
+   - Collapse/expand tool sections
+   - Summary panel showing pass/fail counts per tool
+   - Click/enter on file:line to open in editor (like compile errors)
+   - Diff view for "tidy" showing what changed in go.mod/go.sum
+
+5. **Modal Architecture**
+   - Expanded view is a modal ON TOP of verification results modal (not a toggle)
+   - [esc] returns from expanded view to verification results modal
+   - [enter] Continue and [esc] Return should NOT be options in expanded view
+   - Maintains modal stack: TUI → Verification Results → Expanded View
+
+6. **Text Selection Support**
+   - Allow mouse text selection for copying errors
+   - Enable copying file:line references for googling or AI assistance
+   - Consider terminal capabilities and limitations
+   - (See also: TODO.md for broader TUI text selection feature)
+
+**Implementation Notes**:
+- Leverage existing Bubble Tea viewport for scrolling
+- Add keymap for navigation and filtering
+- Filter state persists during session but not across restarts
+- Consider reusing patterns from diff viewer (similar navigation needs)
+
+**When to Implement**:
+- After core verification workflow is stable
+- When verification output becomes unwieldy in large modules
+
+---
+
 ## Planned Features
 
 ### Commit Plan Save/Load
@@ -651,4 +724,137 @@ Browse archived batches and restore deleted batches.
 **When to Address**:
 - After core commit/release workflow is solid on single-branch usage
 - When real-world usage surfaces specific pain points
+
+---
+
+### Recent Commit Explorer / Manipulation
+**Status:** 🟡 Partially Implemented (viewing) / 🔴 Not Started (manipulation)
+**Priority:** Medium
+
+**Problem**: After committing, users sometimes realize they left out lines/files, made a typo in the commit message, or need to reset the last commit. Currently this requires dropping to the terminal and running manual git commands (`git reset --soft HEAD^`, `git commit --amend`, etc.).
+
+**Motivation**: Common real-world scenario — you commit, then notice lines that should have been included. You want to reset the commit, add those lines to the assignment, and re-commit.
+
+**Current State**: The TaggingUI (4th view) now provides commit viewing with a tree-based layout:
+- Commits section: all commits since last tag, with lazy-loaded file children per commit
+- Tags section: historical tags with lazy-loaded commit ranges
+- Branches section: local branches with lazy-loaded unique commits
+- Per-commit breaking change annotations with live version suggestion updates
+
+**Planned — Commit Message Amendment**:
+- Amend subject/body from the Commits tree view
+- HEAD commit: `git commit --amend -m "new message"`
+- Non-HEAD commits: interactive rebase (`git rebase -i`) with `reword`
+- Safety: warn if commit has been pushed to remote
+
+**Planned — Commit Removal / Rewriting**:
+- Remove non-latest commits via interactive rebase (`git rebase -i` with `drop`)
+- Reset last commit (`git reset --soft HEAD^`) for re-assignment in BatchAssignmentUI
+- Safety concerns: block on pushed commits, require explicit confirmation for destructive operations
+
+**Open Questions**:
+- **Safety**: How to prevent destructive operations on pushed commits? Warn or block?
+- **Integration**: After a reset, should gomion automatically reload the commit plan and return to BatchAssignmentUI with the changes ready for re-assignment?
+
+**When to Implement**:
+- Amendment and removal: after core commit+tagging workflow is stable
+- When post-commit corrections become a frequent need
+
+---
+
+### Customizable AI Prompts and Fine-Grained AI Requests
+**Status:** 🔴 Not Started
+**Priority:** Medium
+
+**Problem**: AI prompts for commit grouping recommendations and message generation are hardcoded. Users cannot tune them for their workflow, and the current AI interactions are coarse-grained (all-or-nothing).
+
+**Goals**:
+
+1. **Customizable Prompts**
+   - Allow users to customize/override prompts used for AI tasks
+   - Configuration UI for editing prompts (possibly a modal or dedicated view)
+   - Support Go `text/template` files in `.gomion/` directory for advanced customization
+   - Templates could reference variables like `{{.Files}}`, `{{.Diff}}`, `{{.Body}}`, etc.
+   - Default templates ship with gomion; user templates override them
+
+2. **Fine-Grained AI Requests**
+   - Currently AI generates full recommendations (grouping + messages) in one shot
+   - Support targeted requests, e.g.:
+     - "Generate a subject line for this body" — user manually assigned lines and composed a body from pieces of other generated messages, now wants a matching subject
+     - "Suggest a conventional commit prefix for this group" — just the prefix, not a full message
+     - "Rewrite this body in a different style" — keep assignments, just rephrase
+   - Each fine-grained operation would use its own prompt template (also customizable)
+
+**Use Cases**:
+- User manually creates a commit group, copies body items from other generated messages, wants AI to generate just the subject
+- User prefers a specific commit message style different from the default prompt
+- Teams want to enforce org-specific commit message conventions via shared templates
+
+**When to Implement**:
+- After core AI-assisted commit workflow is stable and patterns are well-understood
+- When real usage reveals which fine-grained operations are most needed
+
+## Build Cache Canary for Go Version Upgrades
+
+Infrastructure exists in `goutils/verify.go` (`checkBuildCacheCanary()`) to detect stale build caches after Go version upgrades.
+
+**How it works**:
+- `checkToolchainVersion()` handles the primary case: GOROOT mismatches (e.g. switching between Go installs)
+- `checkBuildCacheCanary()` is secondary: catches genuine stale build cache when GOROOT is the same but Go version changed (e.g. in-place upgrade)
+- Together they ensure `go build` won't fail with confusing cache-related errors
+
+**Related infrastructure**:
+- `Makefile` targets `backup-cache` and `restore-cache` provide manual cache management
+- These can be used before/after Go version upgrades to preserve working state
+
+**Status**: Implemented and working. No further work needed unless Go's caching behavior changes.
+
+---
+
+### Go Version Sync Across Modules
+**Status:** 🔴 Not Started
+**Priority:** Medium
+
+**Problem**: In a multi-module workspace, each module's `go.mod` declares its own Go version (e.g., `go 1.23`). When upgrading Go, you must manually update every `go.mod` across the workspace — easy to miss one, leading to inconsistent build behavior or confusing errors.
+
+**Proposed Solution**: A gomion command to update/sync the Go version directive across all modules in the workspace.
+
+**Open Questions**:
+- Command name/UX: `gomion go-version sync`? `gomion sync go-version`? Subcommand of existing `sync`?
+- Should it detect the installed Go version automatically, or require an explicit target version?
+- Should it also run `go mod tidy` after updating each module?
+- How to handle modules that intentionally pin an older Go version?
+- Should it update `toolchain` directives (Go 1.21+) as well?
+
+**When to Implement**:
+- When multi-module workspace management is more mature
+- When Go version upgrades become a recurring pain point across repos
+
+---
+
+### Configuration Editor TUI
+**Status:** 🔴 Not Started
+**Priority:** Medium
+**Depends on:** [Bubble Tea Form Component (`teaform`)](https://github.com/mikeschinkel/go-tealeaves/blob/main/ROADMAP.md)
+
+**Problem**: Gomion configuration lives in JSON files (`~/.config/gomion/config.json`, per-repo overrides). Users must hand-edit JSON to change settings — error-prone, requires knowing the schema, and provides no validation feedback until the next gomion run.
+
+**Proposed Solution**: An interactive TUI for viewing and editing gomion configuration, built on the `teaform` general-purpose Bubble Tea form component.
+
+**Envisioned Capabilities**:
+- Browse all configuration options with descriptions and current values
+- Edit values inline with immediate validation
+- Show effective config (merged user + repo + defaults) with source indicators
+- Create/edit per-repo overrides without leaving the TUI
+- Support all config value types: strings, numbers, booleans, lists, enums
+
+**Open Questions**:
+- Command UX: `gomion config`? A view within the commit TUI? Both?
+- How to represent nested config structures in a form?
+- Should it support config "profiles" (e.g., work vs personal)?
+- How to handle config migrations when schema changes between versions?
+
+**When to Implement**:
+- After the `teaform` component exists and is stable
+- When the number of configuration options grows enough to warrant a dedicated editor
 

@@ -4,11 +4,19 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
+	// TODO: Uncomment after ultraviolet DisableCaps() PR merges and bubbletea
+	// WithoutCaps() PR merges upstream:
+	//   - ultraviolet: https://github.com/charmbracelet/ultraviolet (feat/disable-caps)
+	//   - bubbletea:   https://github.com/charmbracelet/bubbletea (feat/without-caps)
+	// uv "github.com/charmbracelet/ultraviolet"
 	"github.com/mikeschinkel/go-cliutil"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-dt/dtx"
+	"github.com/mikeschinkel/go-tealeaves/teautils"
 	"github.com/mikeschinkel/gomion/gommod/askai"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
@@ -41,7 +49,7 @@ func New(args TUIArgs) *TUI {
 // It takes the CLI args and launches the bubbletea app
 // NOTE: This single-module entry point is temporary. Eventually this will be
 // called from a multi-module tree view where user selects which module to work on.
-func (t *TUI) Run(startDir dt.DirPath) (err error) {
+func (t *TUI) Run(ctx context.Context, startDir dt.DirPath) (err error) {
 	var moduleDir dt.DirPath
 	var userRepo *gitutils.Repo
 	var exists bool
@@ -81,7 +89,7 @@ func (t *TUI) Run(startDir dt.DirPath) (err error) {
 	}
 
 	// OpenRepo user repository
-	userRepo, err = gitutils.OpenRepo(moduleDir)
+	userRepo, err = gitutils.OpenRepo(ctx, moduleDir)
 	if err != nil {
 		err = NewErr(ErrGit, err)
 		goto end
@@ -94,7 +102,7 @@ func (t *TUI) Run(startDir dt.DirPath) (err error) {
 	// Instantiate AppModel
 	// Default to ModuleScope - will eventually be passed from a module selector UI
 	state = NewAppModel(moduleDir, AppModelArgs{
-		Context:     context.Background(),
+		Context:     ctx,
 		UserRepo:    userRepo,
 		Writer:      t.Writer,
 		Logger:      t.Logger,
@@ -103,7 +111,40 @@ func (t *TUI) Run(startDir dt.DirPath) (err error) {
 	})
 
 	// Launch BubbleTea program
-	program = tea.NewProgram(state, tea.WithAltScreen(), tea.WithMouseCellMotion())
+	// WithoutSignalHandler() disables the default signal handler so Ctrl+C is passed
+	// to the application as a key event instead of sending SIGINT. This allows
+	// Ctrl+C to be used for copy operations in the text editor.
+	{
+		opts := []tea.ProgramOption{
+			tea.WithoutSignalHandler(),
+		}
+		// JediTerm (GoLand/IntelliJ) mishandles CBT (Cursor Backward Tab)
+		// escape sequences that ultraviolet emits. Override TERM=ansi to
+		// disable those sequences while forcing TrueColor so colors are
+		// not degraded.
+		//
+		// TODO: After upstream PRs merge, replace this block with:
+		//   opts = append(opts, tea.WithoutCaps(uv.CapCBT))
+		// and remove overrideTERM(), the colorprofile import, and the
+		// strings import. Uncomment the uv import above.
+		if teautils.IsJediTerm() {
+			opts = append(opts,
+				tea.WithEnvironment(overrideTERM(os.Environ(), "ansi")),
+				tea.WithColorProfile(colorprofile.TrueColor),
+			)
+		}
+		// Optional escape-sequence logger for debugging terminal rendering.
+		if logPath := os.Getenv("GOMION_TUI_TRACE"); logPath != "" {
+			tee, teeErr := NewTeeWriter(os.Stdout, logPath)
+			if teeErr != nil {
+				err = NewErr(ErrGit, teeErr)
+				goto end
+			}
+			defer dt.CloseOrLog(tee)
+			opts = append(opts, tea.WithOutput(tee))
+		}
+		program = tea.NewProgram(state, opts...)
+	}
 	_, err = program.Run()
 	if err != nil {
 		err = NewErr(ErrGit, err)
@@ -119,9 +160,9 @@ end:
 
 // loadOrGenerateTakes loads cached takes or generates new ones via AI
 func (t *TUI) loadOrGenerateTakes(
-	ctx context.Context,
-	userRepo *gitutils.Repo,
-	cachedRepo *gitutils.CachedWorktree,
+		ctx context.Context,
+		userRepo *gitutils.Repo,
+		cachedRepo *gitutils.CachedWorktree,
 ) (err error) {
 	var changedFiles []dt.RelFilepath
 	var diff string
@@ -203,9 +244,9 @@ func (t *TUI) getGitDiff(ctx context.Context, repo *gitutils.Repo) (diff string,
 
 // generateTakesViaAI calls AI to generate takes using Claude CLI
 func (t *TUI) generateTakesViaAI(
-	ctx context.Context,
-	files []dt.RelFilepath,
-	diff string,
+		ctx context.Context,
+		files []dt.RelFilepath,
+		diff string,
 ) (takes *gompkg.PlanTakes, err error) {
 	var agent *askai.Agent
 
@@ -222,4 +263,17 @@ func (t *TUI) generateTakesViaAI(
 	}
 
 	return takes, err
+}
+
+// overrideTERM returns a copy of environ with TERM set to the given value,
+// replacing any existing TERM entry.
+// TODO: Remove after upstream PRs merge — see TODO in Run().
+func overrideTERM(environ []string, term string) []string {
+	result := make([]string, 0, len(environ))
+	for _, e := range environ {
+		if !strings.HasPrefix(e, "TERM=") {
+			result = append(result, e)
+		}
+	}
+	return append(result, "TERM="+term)
 }

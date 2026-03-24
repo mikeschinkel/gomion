@@ -12,8 +12,8 @@ package gomtui
 // - Performance considerations (row rebuilding on every change)
 //
 // Quick reference:
-// - up/down: Row navigation (bubble-table)
-// - left/right: Cell navigation (we handle, not bubble-table)
+// - up/down: Row navigation (teagrid)
+// - left/right: Cell navigation (we handle, not teagrid)
 // - c/o/g/e: Set file intent
 // - currentColumn: Tracks cell-level cursor position
 // - isSelectedRow: Flag for row-level styling (bold + bright)GetAllDescendantPaths
@@ -21,20 +21,22 @@ package gomtui
 
 import (
 	"fmt"
+	"image/color"
 	"os"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/evertras/bubble-table/table"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/lucasb-eyer/go-colorful"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-dt/dtx"
-	"github.com/mikeschinkel/gomion/gommod/bubbletree"
+	"github.com/mikeschinkel/go-tealeaves/teagrid"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
+	"github.com/mikeschinkel/go-tealeaves/teautils"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
 )
 
-// Column keys for bubble-table
+// Column keys for teagrid
 const (
 	colKeyRowNum   = "num"
 	colKeyFilename = "filename"
@@ -61,100 +63,82 @@ const (
 	numColumns // Total number of columns
 )
 
-// FilesTableModel wraps bubble-table for displaying directory file lists with metadata.
+// FilesTableModel wraps teagrid for displaying directory file lists with metadata.
 type FilesTableModel struct {
 	cmds       *CommandInvoker
-	table      table.Model
-	columns    []table.Column
+	table      teagrid.GridModel
+	columns    []teagrid.Column
 	relPath    dt.RelDirPath
-	files      []*bubbletree.File
+	files      []*teatree.File
 	width      int
 	height     int
 	intentFunc func(dt.RelFilepath) gomion.FileIntent
-	// Note: Cell cursor column index is now tracked by bubble-table internally
-	// Use m.table.GetCellCursorColumnIndex() to retrieve it
+	colors     GomionColors
+	theme      teautils.Theme
+	// Note: Cell cursor column index is now tracked by teagrid internally
+	// Use m.table.ColCursorColumnIndex() to retrieve it
 }
 
 type FilesTableModelArgs struct {
 	Cmds       *CommandInvoker
-	RelPath    dt.RelDirPath      // Path for directory being diplayed
-	Files      []*bubbletree.File // Directory files being diplayed
+	RelPath    dt.RelDirPath   // Path for directory being diplayed
+	Files      []*teatree.File // Directory files being diplayed
 	IntentFunc func(dt.RelFilepath) gomion.FileIntent
 	Width      int
 	Height     int
+	Colors     GomionColors
+	Theme      teautils.Theme
 }
 
 // NewFilesTableModel creates a new files table model from a Directory.
 // The Directory contains Files with metadata and a summary.
 func NewFilesTableModel(args FilesTableModelArgs) FilesTableModel {
-	// Calculate dynamic filename column width
-	filenameWidth := calculateMaxFilenameWidth(args.Files)
+	columns := buildTableColumns(args.Files, args.Width)
 
-	// Define table columns
-	center := lipglossStyle.Align(lipgloss.Center)
-	leftAligned := lipglossStyle.Align(lipgloss.Left).PaddingLeft(1)
-
-	columns := []table.Column{
-		table.NewColumn(colKeyRowNum, "#", 5).WithStyle(center), // Includes ▶ indicator
-		table.NewColumn(colKeyIntent, "Plan", 8).WithStyle(center),
-		table.NewColumn(colKeyFilename, " Filename", filenameWidth), // Fixed width based on max filename
-		table.NewColumn(colKeyChange, "Change", 11).WithStyle(center),
-		table.NewColumn(colKeySize, "Size   ", 12).WithStyle(lipglossStyle.Align(lipgloss.Right)),
-		table.NewColumn(colKeyModified, "Modified", 21).WithStyle(center),
-		table.NewColumn(colKeyPerms, "Perms", 11).WithStyle(center),
-		table.NewColumn(colKeyMode, "Mode", 6).WithStyle(center),
-		table.NewFlexColumn(colKeyFlags, "Flags", 1).WithStyle(leftAligned), // Flex column, left-aligned with padding
+	if !args.Colors.Initialized {
+		args.Colors = DefaultGomionColors()
 	}
 
 	// Build table rows from directory files
 	// Initially, first row (index 0) and first column (index 0) are selected
-	rows := buildTableRows(args.Files, args.IntentFunc, 0, 0)
+	rows := buildTableRows(args.Files, args.IntentFunc, args.Colors, 0, 0)
 
-	// We only need as many rows as we have filesYou
-	rowsNeeded := len(args.Files)
-
-	// Calculate natural width of table (sum of column widths + borders)
-	// This is what bubble-table does in recalculateWidth() when targetTotalWidth=0
-	naturalWidth := 0
-	for _, col := range columns {
-		naturalWidth += col.Width()
-	}
-	naturalWidth += len(columns) + 1 // Add borders (1 at start + 1 between each + 1 at end)
+	// Calculate how many rows fill the visual height
+	rowsNeeded := args.Height - TableChromeLines
+	rows = padRows(rows, rowsNeeded)
 
 	// Create table with styling
 	// We handle row highlighting via per-cell reverse-video styling (in buildTableRow)
-	// Disable bubble-table's built-in row highlighting to avoid conflicts
+	// Disable teagrid's built-in row highlighting to avoid conflicts
 	noHighlightStyle := lipgloss.NewStyle()
 
-	t := table.New(columns).
+	t := teagrid.NewGridModel(columns).
+		WithTheme(args.Theme).
 		WithRows(rows).
-		Focused(true).
-		WithCellCursorMode(true).           // Enable cell cursor mode (left/right navigate cells, not pages)
-		WithMaxTotalWidth(args.Width).      // Viewport width constraint - enables scrolling when columns exceed this
-		WithPageSize(rowsNeeded).           // Set page size to fill height
-		WithMinimumHeight(args.Height).     // Force table to fill visual height
+		WithDataRowCount(len(args.Files)).
+		WithFocused(true).
+		WithColCursorMode(true).           // Enable cell cursor mode (left/right navigate cells, not pages)
 		WithFooterVisibility(false).        // Hide "1/1" pagination footer
 		WithHorizontalFreezeColumnCount(1). // Freeze first column (#) when scrolling
-		HeaderStyle(styleWithRGBColor(CyanColor).Bold(true)).
+		HeaderStyle(args.Theme.Grid.HeaderStyle).
 		SelectableRows(false).            // We don't need checkboxes, just highlighting
-		HighlightStyle(noHighlightStyle). // Disable built-in highlighting - we handle it per-cell
+		HighlightStyle(noHighlightStyle).              // Disable built-in row highlighting - we handle it per-cell
+		WithColCursorStyle(lipgloss.NewStyle()).        // Disable built-in col cursor highlighting - we handle it per-cell
 		BorderRounded().
-		WithBaseStyle(styleWithRGBColor(CyanColor))
-
-	// Only use WithTargetWidth when table fits in viewport (to fill space)
-	// When table exceeds viewport, omit WithTargetWidth to enable horizontal scrolling
-	if naturalWidth <= args.Width {
-		t = t.WithTargetWidth(args.Width)
-	}
+		WithBaseStyle(args.Theme.Grid.BaseStyle).
+		WithSize(args.Width, args.Height) // Must be last: sets viewport, computes pageSize, clamps cursors
 
 	return FilesTableModel{
 		cmds:       args.Cmds,
+		relPath:    args.RelPath,
 		files:      args.Files,
 		table:      t,
 		columns:    columns,
 		width:      args.Width,
 		height:     args.Height,
 		intentFunc: args.IntentFunc,
+		colors:     args.Colors,
+		theme:      args.Theme,
 	}
 }
 
@@ -167,7 +151,7 @@ func (m FilesTableModel) Init() tea.Cmd {
 //
 // Handles two types of interactions:
 // 1. Intent keys (c/o/g/e) - We handle, emit requestIntentChangeCmd
-// 2. All other keys - Delegated to bubble-table (navigation, scrolling, etc.)
+// 2. All other keys - Delegated to teagrid (navigation, scrolling, etc.)
 //
 // Row rebuilding happens on EVERY change to update cell highlighting.
 // This is O(n) but fast for typical directory sizes. See README.md for details.
@@ -175,14 +159,14 @@ func (m FilesTableModel) Update(msg tea.Msg) (FilesTableModel, tea.Cmd) {
 	var cmd tea.Cmd
 
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		// Handle intent change keys (c/o/g/e)
 		if fd := extractIntentFromKeyMsg(msg); fd.IsValid() {
 			// Emit intent change event (parent will update intentions map and batch with refreshTableCmd)
 			return m, m.requestIntentChangeCmd(fd)
 
 		}
-		// Fall through to delegate to bubble-table
+		// Fall through to delegate to teagrid
 
 	case refreshTableMsg:
 		// Rebuild table rows (triggered after intent changes)
@@ -191,21 +175,23 @@ func (m FilesTableModel) Update(msg tea.Msg) (FilesTableModel, tea.Cmd) {
 		return m, nil
 	}
 
-	// Delegate all other messages to bubble-table (navigation, scrolling, etc.)
+	// Delegate all other messages to teagrid (navigation, scrolling, etc.)
 	m.table, cmd = m.table.Update(msg)
 
 	// Always rebuild rows to update cell cursor highlighting
-	// Get current selection state from bubble-table
-	selectedRowIdx := m.table.GetHighlightedRowIndex()
-	selectedColIdx := m.table.GetCellCursorColumnIndex()
+	// Get current selection state from teagrid
+	selectedRowIdx := m.table.HighlightedRowIndex()
+	selectedColIdx := m.table.ColCursorColumnIndex()
 
-	m.table = m.table.WithRows(buildTableRows(m.files, m.intentFunc, selectedRowIdx, selectedColIdx))
+	rows := buildTableRows(m.files, m.intentFunc, m.colors, selectedRowIdx, selectedColIdx)
+	rows = padRows(rows, m.height-TableChromeLines)
+	m.table = m.table.WithRows(rows)
 
 	return m, cmd
 }
 
 // View renders the table directly (no summary - table columns show all the info).
-func (m FilesTableModel) View() string {
+func (m FilesTableModel) View() tea.View {
 	return m.table.View()
 }
 
@@ -214,46 +200,62 @@ func (m FilesTableModel) Ready() bool {
 	return m.files != nil
 }
 
+// RelPath returns the relative directory path this table displays.
+func (m FilesTableModel) RelPath() dt.RelDirPath { return m.relPath }
+
+// HighlightedRowIndex returns the current row cursor index.
+func (m FilesTableModel) HighlightedRowIndex() int { return m.table.HighlightedRowIndex() }
+
+// ColCursorColumnIndex returns the current column cursor index.
+func (m FilesTableModel) ColCursorColumnIndex() int { return m.table.ColCursorColumnIndex() }
+
+// WithCursorPosition restores cursor to a saved row/col position, clamping to valid range.
+func (m FilesTableModel) WithCursorPosition(row, col int) FilesTableModel {
+	if row >= len(m.files) {
+		row = len(m.files) - 1
+	}
+	if row < 0 {
+		row = 0
+	}
+	m.table = m.table.WithHighlightedRow(row).WithColCursorColumn(col)
+	// Rebuild rows to update cursor highlighting
+	rows := buildTableRows(m.files, m.intentFunc, m.colors, row, col)
+	rows = padRows(rows, m.height-TableChromeLines)
+	m.table = m.table.WithRows(rows)
+	return m
+}
+
 // SetSize updates the model dimensions.
 func (m FilesTableModel) SetSize(width, height int) FilesTableModel {
 	m.width = width
 	m.height = height
 
+	// Rebuild columns to fit the new width
+	m.columns = buildTableColumns(m.files, width)
+
 	// Rebuild rows with padding for new height, preserving selection
-	selectedRowIdx := m.table.GetHighlightedRowIndex()
-	selectedColIdx := m.table.GetCellCursorColumnIndex()
-	rows := buildTableRows(m.files, m.intentFunc, selectedRowIdx, selectedColIdx)
+	selectedRowIdx := m.table.HighlightedRowIndex()
+	selectedColIdx := m.table.ColCursorColumnIndex()
+	rows := buildTableRows(m.files, m.intentFunc, m.colors, selectedRowIdx, selectedColIdx)
 
-	// Calculate how many rows we need to fill the visual height
-	// Table chrome includes: borders, column headers, footer (if visible)
-	// See layout_constants.go for detailed breakdown
+	// Calculate how many rows fill the visual height and pad with empty rows
 	rowsNeeded := height - TableChromeLines
-
-	// Calculate natural width of table
-	naturalWidth := 0
-	for _, col := range m.columns {
-		naturalWidth += col.Width()
-	}
-	naturalWidth += len(m.columns) + 1
+	rows = padRows(rows, rowsNeeded)
 
 	// Update table dimensions and rows
+	// WithSize must come last: it calls clampCursors() which needs correct rows/columns
 	m.table = m.table.
-		WithMaxTotalWidth(width).
-		WithMinimumHeight(height).
-		WithPageSize(rowsNeeded).
-		WithRows(rows)
-
-	// Only use WithTargetWidth when table fits in viewport
-	if naturalWidth <= width {
-		m.table = m.table.WithTargetWidth(width)
-	}
+		WithColumns(m.columns).
+		WithRows(rows).
+		WithDataRowCount(len(m.files)).
+		WithSize(width, height)
 
 	return m
 }
 
 //// GetSelectedFile returns the currently selected file.
-//func (m FilesTableModel) GetSelectedFile() *bubbletree.File {
-//	cursor := m.table.GetHighlightedRowIndex()
+//func (m FilesTableModel) GetSelectedFile() *teatree.File {
+//	cursor := m.table.HighlightedRowIndex()
 //	if cursor >= 0 && cursor < len(m.files) {
 //		return m.files[cursor].File
 //	}
@@ -261,18 +263,19 @@ func (m FilesTableModel) SetSize(width, height int) FilesTableModel {
 //}
 
 // SetBorderColor updates the table border color (for focus indication).
-func (m FilesTableModel) SetBorderColor(color RGBColor) FilesTableModel {
+func (m FilesTableModel) SetBorderColor(c color.Color) FilesTableModel {
 	m.table = m.table.WithBaseStyle(
-		lipgloss.NewStyle().BorderForeground(lipgloss.Color(color)),
+		lipgloss.NewStyle().BorderForeground(c),
 	)
 	return m
 }
 
 func (m FilesTableModel) refreshTable() FilesTableModel {
-	selectedRowIdx := m.table.GetHighlightedRowIndex()
-	selectedColIdx := m.table.GetCellCursorColumnIndex()
+	selectedRowIdx := m.table.HighlightedRowIndex()
+	selectedColIdx := m.table.ColCursorColumnIndex()
 	// Rebuild rows to update cell highlighting (reverse-video moves to new cell)
-	rows := buildTableRows(m.files, m.intentFunc, selectedRowIdx, selectedColIdx)
+	rows := buildTableRows(m.files, m.intentFunc, m.colors, selectedRowIdx, selectedColIdx)
+	rows = padRows(rows, m.height-TableChromeLines)
 	m.table = m.table.WithRows(rows)
 	return m
 }
@@ -280,7 +283,7 @@ func (m FilesTableModel) refreshTable() FilesTableModel {
 // requestIntentChangeCmd returns a changeIntentMsg for the currently selected file.
 func (m FilesTableModel) requestIntentChangeCmd(fd gomion.FileIntent) (cmd tea.Cmd) {
 
-	cursor := m.table.GetHighlightedRowIndex()
+	cursor := m.table.HighlightedRowIndex()
 	if cursor < 0 {
 		goto end
 	}
@@ -299,9 +302,59 @@ end:
 	return cmd
 }
 
+// buildTableColumns defines columns that fit within availableWidth.
+// The filename column absorbs width pressure — it shrinks to keep the total
+// within bounds rather than letting the table overflow the container.
+func buildTableColumns(files []*teatree.File, availableWidth int) []teagrid.Column {
+	center := lipgloss.NewStyle().Align(lipgloss.Center)
+	leftAligned := lipgloss.NewStyle().Align(lipgloss.Left)
+
+	// Fixed column widths (everything except filename and flex flags)
+	const (
+		colWidthRowNum   = 5
+		colWidthIntent   = 8
+		colWidthChange   = 11
+		colWidthSize     = 12
+		colWidthModified = 21
+		colWidthPerms    = 11
+		colWidthMode     = 6
+		colWidthFlagsFlex = 1
+		borderCount       = 10 // 9 columns + 1 = 10 border chars
+	)
+
+	// Account for teagrid's default paddingLeft=1 per column
+	columnPadding := numColumns * 1 // teagrid.defaultPaddingLeft = 1
+
+	fixedWidth := colWidthRowNum + colWidthIntent + colWidthChange +
+		colWidthSize + colWidthModified + colWidthPerms + colWidthMode +
+		colWidthFlagsFlex + borderCount + columnPadding
+
+	// Filename gets whatever space remains, capped by longest filename
+	filenameWidth := calculateMaxFilenameWidth(files)
+	maxFilename := availableWidth - fixedWidth
+	if maxFilename < 10 {
+		maxFilename = 10
+	}
+	if filenameWidth > maxFilename {
+		filenameWidth = maxFilename
+	}
+
+	return []teagrid.Column{
+		teagrid.NewColumn(colKeyRowNum, "#", colWidthRowNum).WithStyle(center),
+		teagrid.NewColumn(colKeyIntent, "Plan", colWidthIntent).WithStyle(center),
+		teagrid.NewColumn(colKeyFilename, " Filename", filenameWidth),
+		teagrid.NewColumn(colKeyChange, "Change", colWidthChange).WithStyle(center),
+		teagrid.NewColumn(colKeySize, "Size   ", colWidthSize).WithStyle(lipgloss.NewStyle().Align(lipgloss.Right)),
+		teagrid.NewColumn(colKeyModified, "Modified", colWidthModified).WithStyle(center),
+		teagrid.NewColumn(colKeyPerms, "Perms", colWidthPerms).WithStyle(center),
+		teagrid.NewColumn(colKeyMode, "Mode", colWidthMode).WithStyle(center),
+		teagrid.NewFlexColumn(colKeyFlags, "Flags", colWidthFlagsFlex).WithStyle(leftAligned),
+	}
+}
+
 // calculateMaxFilenameWidth returns the width needed for the filename column
 // based on the longest filename in the file list, with minimum padding.
-func calculateMaxFilenameWidth(files []*bubbletree.File) int {
+func calculateMaxFilenameWidth(files []*teatree.File) int {
 	const minWidth = 8 // Minimum width for "Filename" header
 	const padding = 2  // 1 char left + 1 char right
 
@@ -319,11 +372,11 @@ func calculateMaxFilenameWidth(files []*bubbletree.File) int {
 // buildTableRows converts Files with metadata into table rows with styled cells.
 // selectedRowIndex is the 0-based index of the selected row (-1 for none).
 // selectedColumnIndex is the 0-based index of the selected column.
-func buildTableRows(files []*bubbletree.File, intentionFn func(dt.RelFilepath) gomion.FileIntent, selectedRowIndex, selectedColumnIndex int) []table.Row {
-	rows := make([]table.Row, 0, len(files))
+func buildTableRows(files []*teatree.File, intentionFn func(dt.RelFilepath) gomion.FileIntent, colors GomionColors, selectedRowIndex, selectedColumnIndex int) []teagrid.Row {
+	rows := make([]teagrid.Row, 0, len(files))
 
 	for i, file := range files {
-		row := buildTableRow(i+1, file, intentionFn, i, selectedRowIndex, selectedColumnIndex)
+		row := buildTableRow(i+1, file, intentionFn, colors, i, selectedRowIndex, selectedColumnIndex)
 		rows = append(rows, row)
 	}
 
@@ -332,7 +385,7 @@ func buildTableRows(files []*bubbletree.File, intentionFn func(dt.RelFilepath) g
 
 // buildTableRow creates a single table row from a File with per-cell styling.
 // rowIndex is 0-based row index, selectedRowIndex indicates selected row, selectedColumnIndex indicates selected column.
-func buildTableRow(rowNum int, file *bubbletree.File, intentionFn func(dt.RelFilepath) gomion.FileIntent, rowIndex, selectedRowIndex, selectedColumnIndex int) table.Row {
+func buildTableRow(rowNum int, file *teatree.File, intentionFn func(dt.RelFilepath) gomion.FileIntent, colors GomionColors, rowIndex, selectedRowIndex, selectedColumnIndex int) teagrid.Row {
 	var size, modified, perms, mode, flags string
 
 	// Default values for missing metadata
@@ -389,21 +442,21 @@ func buildTableRow(rowNum int, file *bubbletree.File, intentionFn func(dt.RelFil
 	// Create styled cells
 	// - Entire selected row gets: bold + brighter colors (isSelectedRow)
 	// - Current cell (selected row AND current column) also gets: reverse-video
-	rowNumCell := styledMetadataCell(rowNumStr, WhiteColor, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexRowNum)
-	intentCell := styledIntentCell(intent, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexIntent)
-	changeCell := styledChangeCell(file, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexChange)
+	whiteColor := colors.IntentUnspecified
+	rowNumCell := styledMetadataCell(rowNumStr, whiteColor, colors, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexRowNum)
+	intentCell := styledIntentCell(intent, colors, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexIntent)
+	changeCell := styledChangeCell(file, colors, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexChange)
 
 	// Create styled cells for metadata
-	// Add left padding to filename
-	filenameCell := styledMetadataCell(string(file.Path.Base()), WhiteColor, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexFilename)
-	filenameCell.Style = filenameCell.Style.PaddingLeft(1)
-	sizeCell := styledMetadataCell(size, WhiteColor, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexSize)
-	modifiedCell := styledMetadataCell(modified, WhiteColor, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexModified)
-	permsCell := styledMetadataCell(perms, WhiteColor, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexPerms)
-	modeCell := styledMetadataCell(mode, WhiteColor, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexMode)
-	flagsCell := styledMetadataCell(flags, WhiteColor, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexFlags)
+	// Prefix space instead of PaddingLeft(1) so selected (reverse-video) and unselected rows render identically
+	filenameCell := styledMetadataCell(" "+string(file.Path.Base()), whiteColor, colors, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexFilename)
+	sizeCell := styledMetadataCell(size, whiteColor, colors, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexSize)
+	modifiedCell := styledMetadataCell(modified, whiteColor, colors, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexModified)
+	permsCell := styledMetadataCell(perms, whiteColor, colors, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexPerms)
+	modeCell := styledMetadataCell(mode, whiteColor, colors, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexMode)
+	flagsCell := styledMetadataCell(flags, whiteColor, colors, isSelectedRow, isSelectedRow && selectedColumnIndex == colIndexFlags)
 
-	return table.NewRow(table.RowData{
+	return teagrid.NewRow(teagrid.RowData{
 		colKeyRowNum:   rowNumCell,
 		colKeyIntent:   intentCell,
 		colKeyFilename: filenameCell,
@@ -427,12 +480,12 @@ func buildTableRow(rowNum int, file *bubbletree.File, intentionFn func(dt.RelFil
 //
 // Example: Green #00FF00 → Selected: #66FF66, Unselected: #009900
 // See README.md "Styling Strategy" for detailed explanation.
-func adjustColorForSelection(rgbColor RGBColor, isSelected bool) string {
-	// Parse the hex color string (e.g., "#00FF00")
-	c, err := colorful.Hex(string(rgbColor))
-	if err != nil {
-		// If parsing fails, return original color unchanged
-		return string(rgbColor)
+func adjustColorForSelection(clr color.Color, isSelected bool) color.Color {
+	// Convert color.Color to colorful.Color for HSL manipulation
+	c, ok := colorful.MakeColor(clr)
+	if !ok {
+		// If conversion fails, return original color unchanged
+		return clr
 	}
 
 	// Convert to HSL to preserve hue and saturation, only adjust lightness
@@ -460,9 +513,8 @@ func adjustColorForSelection(rgbColor RGBColor, isSelected bool) string {
 		}
 	}
 
-	// Convert back to RGB and return as hex string
-	adjusted := colorful.Hsl(h, s, l)
-	return adjusted.Hex()
+	// Convert back to RGB and return as colorful.Color (implements color.Color)
+	return colorful.Hsl(h, s, l)
 }
 
 // styledMetadataCell returns a styled cell for metadata columns (filename, size, permissions, etc.).
@@ -473,15 +525,15 @@ func adjustColorForSelection(rgbColor RGBColor, isSelected bool) string {
 //
 // Only ONE cell in the entire table has reverse-video at a time (the "cursor").
 // See README.md "Two-Level Selection System" for details.
-func styledMetadataCell(text string, baseColor RGBColor, isSelectedRow bool, isCurrentCell bool) table.StyledCell {
+func styledMetadataCell(text string, baseColor color.Color, colors GomionColors, isSelectedRow bool, isCurrentCell bool) teagrid.StyledCell {
 	// Adjust color brightness based on selection
-	color := adjustColorForSelection(baseColor, isSelectedRow)
+	adjusted := adjustColorForSelection(baseColor, isSelectedRow)
 
 	// Create style: colored text with explicit dark background, bold if selected row
 	// Background must be set explicitly for Reverse to work visibly
 	style := lipgloss.NewStyle().
-		Foreground(lipgloss.Color(color)).
-		Background(lipgloss.Color("#1a1a1a")).
+		Foreground(adjusted).
+		Background(colors.CellDarkBg).
 		Bold(isSelectedRow)
 
 	// Add reverse-video if this is the current cell (cell-level cursor)
@@ -490,7 +542,7 @@ func styledMetadataCell(text string, baseColor RGBColor, isSelectedRow bool, isC
 		style = style.Reverse(true)
 	}
 
-	return table.NewStyledCell(text, style)
+	return teagrid.NewStyledCell(text, style)
 }
 
 // styledIntentCell returns a styled cell for intent column with semantic colors.
@@ -501,15 +553,15 @@ func styledMetadataCell(text string, baseColor RGBColor, isSelectedRow bool, isC
 //
 // Special case: EXCLUDE label gets leading space for alignment.
 // See README.md "Two-Level Selection System" for details.
-func styledIntentCell(disp gomion.FileIntent, isSelectedRow bool, isCurrentCell bool) table.StyledCell {
+func styledIntentCell(disp gomion.FileIntent, colors GomionColors, isSelectedRow bool, isCurrentCell bool) teagrid.StyledCell {
 	// Get intent's semantic color and adjust for selection
-	color := adjustColorForSelection(IntentColor(disp), isSelectedRow)
+	adjusted := adjustColorForSelection(colors.IntentColor(disp), isSelectedRow)
 
 	// Create style: colored text with explicit dark background, bold if selected row
 	// Background must be set explicitly for Reverse to work visibly
 	style := lipgloss.NewStyle().
-		Foreground(lipgloss.Color(color)).
-		Background(lipgloss.Color("#1a1a1a")).
+		Foreground(adjusted).
+		Background(colors.CellDarkBg).
 		Bold(isSelectedRow)
 
 	// Add reverse-video if this is the current cell
@@ -524,28 +576,28 @@ func styledIntentCell(disp gomion.FileIntent, isSelectedRow bool, isCurrentCell 
 		label = " " + label // Add leading space for alignment
 	}
 
-	return table.NewStyledCell(label, style)
+	return teagrid.NewStyledCell(label, style)
 }
 
 //
 //// styledStatusCell returns a styled cell for git staging status with color.
-//func styledStatusCell(metadata *FileMeta) table.StyledCell {
+//func styledStatusCell(metadata *FileMeta) teagrid.StyledCell {
 //	if metadata == nil {
-//		return table.NewStyledCell("---", lipgloss.NewStyle())
+//		return teagrid.NewStyledCell("---", lipgloss.NewStyle())
 //	}
 //	color := StagingRGBColor(metadata.Staging)
 //	style := lipgloss.NewStyle().Foreground(lipgloss.Color(color))
-//	return table.NewStyledCell(metadata.Staging.Label(), style)
+//	return teagrid.NewStyledCell(metadata.Staging.Label(), style)
 //}
 
 // styledChangeCell returns a styled cell for change type with color.
 // isSelectedRow: entire row gets bold + brighter colors
 // isCurrentCell: this specific cell also gets reverse-video
-func styledChangeCell(file *bubbletree.File, isSelectedRow bool, isCurrentCell bool) table.StyledCell {
+func styledChangeCell(file *teatree.File, colors GomionColors, isSelectedRow bool, isCurrentCell bool) teagrid.StyledCell {
 	//meta := file.Meta()
 
 	if !file.HasData() {
-		return table.NewStyledCell("---", lipgloss.NewStyle())
+		return teagrid.NewStyledCell("---", lipgloss.NewStyle())
 	}
 
 	fileData, err := dtx.AssertType[*gompkg.FileData](file.Data())
@@ -562,14 +614,14 @@ func styledChangeCell(file *bubbletree.File, isSelectedRow bool, isCurrentCell b
 		changeType = status.StagedChange
 	}
 
-	color := adjustColorForSelection(StatusChangeTypeRGBColor(changeType), isSelectedRow)
-	style := lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Bold(isSelectedRow)
+	adjusted := adjustColorForSelection(colors.StatusChangeColor(changeType), isSelectedRow)
+	style := lipgloss.NewStyle().Foreground(adjusted).Bold(isSelectedRow)
 
 	if isCurrentCell {
 		style = style.Reverse(true)
 	}
 
-	return table.NewStyledCell(changeType.String(), style)
+	return teagrid.NewStyledCell(changeType.String(), style)
 }
 
 // formatFileSize converts bytes to human-readable format.
@@ -612,6 +664,31 @@ func formatPermissions(mode os.FileMode) string {
 		w++
 	}
 	return string(b[:])
+}
+
+// padRows appends empty rows until len(rows) >= targetCount, so the table
+// border extends to fill the full pane height even with few data rows.
+func padRows(rows []teagrid.Row, targetCount int) []teagrid.Row {
+	for len(rows) < targetCount {
+		rows = append(rows, emptyTableRow())
+	}
+	return rows
+}
+
+// emptyTableRow returns a teagrid row with empty cells for all columns.
+func emptyTableRow() teagrid.Row {
+	empty := teagrid.NewStyledCell("", lipgloss.NewStyle())
+	return teagrid.NewRow(teagrid.RowData{
+		colKeyRowNum:   empty,
+		colKeyIntent:   empty,
+		colKeyFilename: empty,
+		colKeyChange:   empty,
+		colKeySize:     empty,
+		colKeyModified: empty,
+		colKeyPerms:    empty,
+		colKeyMode:     empty,
+		colKeyFlags:    empty,
+	})
 }
 
 // formatFlags returns symbolic flags (x for executable, l for symlink).

@@ -6,30 +6,30 @@ import (
 	"path/filepath"
 	"sort"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/mikeschinkel/go-dt"
-	"github.com/mikeschinkel/gomion/gommod/bubbletree"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
 )
 
-// BatchAssignmentTreeModel wraps bubbletree.Model for hierarchical file display in batch assignment
+// BatchAssignmentTreeModel wraps teatree.Model for hierarchical file display in batch assignment
 type BatchAssignmentTreeModel struct {
-	model      bubbletree.Model[BatchAssignmentNodeData]
-	viewMode   gompkg.ReviewViewMode
+	model      teatree.TreeModel[BatchAssignmentNodeData]
 	review     *gompkg.CommitReview
 	fileBlocks map[dt.RelFilepath]*gompkg.FileBlockInfo // Reference to parent's fileBlocks for divergence detection
 	width      int                                      // Stored width for preserving during rebuild
 	height     int
+	colors     GomionColors
 	Logger     *slog.Logger
 }
 
 // NewBatchAssignmentTreeModel creates a new batch assignment tree model
-func NewBatchAssignmentTreeModel(review *gompkg.CommitReview, files []dt.RelFilepath, height int, logger *slog.Logger, fileBlocks map[dt.RelFilepath]*gompkg.FileBlockInfo) (m BatchAssignmentTreeModel) {
+func NewBatchAssignmentTreeModel(review *gompkg.CommitReview, files []dt.RelFilepath, height int, logger *slog.Logger, fileBlocks map[dt.RelFilepath]*gompkg.FileBlockInfo, colors GomionColors) (m BatchAssignmentTreeModel) {
 	m = BatchAssignmentTreeModel{
-		viewMode:   review.ViewMode,
 		review:     review,
 		fileBlocks: fileBlocks,
 		height:     height,
+		colors:     colors,
 		Logger:     logger,
 	}
 
@@ -39,14 +39,11 @@ func NewBatchAssignmentTreeModel(review *gompkg.CommitReview, files []dt.RelFile
 	return m
 }
 
-// SetViewMode switches the view mode and rebuilds the tree
-func (m BatchAssignmentTreeModel) SetViewMode(mode gompkg.ReviewViewMode) BatchAssignmentTreeModel {
-	m.viewMode = mode
-	m.review.ViewMode = mode
-
+// RebuildTree rebuilds the tree from the current review data.
+// Call after batch switch, AI grouping, or when the tree needs a full refresh.
+func (m BatchAssignmentTreeModel) RebuildTree() BatchAssignmentTreeModel {
 	files := m.getAllFiles()
 	m = m.rebuildTree(files)
-
 	return m
 }
 
@@ -62,54 +59,210 @@ func (m BatchAssignmentTreeModel) SetFileBlocks(fileBlocks map[dt.RelFilepath]*g
 // UpdateDivergenceIndicators updates the DivergentGroups field on existing file nodes
 // without rebuilding the tree structure. This preserves expanded/collapsed state and focus.
 // Call this after assignment changes to refresh visual indicators.
-func (m BatchAssignmentTreeModel) UpdateDivergenceIndicators(fileBlocks map[dt.RelFilepath]*gompkg.FileBlockInfo) BatchAssignmentTreeModel {
-	m.fileBlocks = fileBlocks
-
-	// Walk all nodes in the tree and update divergence indicators for file nodes
+//
+// Divergence means: the data groups for a file don't match the tree groups.
+// This indicates a reorg is needed. After a reorg or fresh load,
+// divergence should always be empty.
+//
+// When a file has divergence, ALL nodes of that file are marked (not just stale ones).
+// This ensures indicators are visible regardless of which group nodes are expanded.
+func (m BatchAssignmentTreeModel) UpdateDivergenceIndicators() BatchAssignmentTreeModel {
 	tree := m.model.Tree()
 	if tree == nil {
 		return m
 	}
 
+	batch := m.review.ActiveBatch()
+	if batch == nil {
+		return m
+	}
+
+	// Step 1: Collect all tree groups and stored assignment versions for each file
+	fileTreeGroups := make(map[dt.RelFilepath]map[int]bool)
+	fileTreeVersions := make(map[dt.RelFilepath]int)
 	for _, rootNode := range tree.Nodes() {
-		m.updateNodeDivergence(rootNode)
+		m.collectFileTreeGroups(rootNode, fileTreeGroups)
+		m.collectFileTreeVersions(rootNode, fileTreeVersions)
+	}
+
+	// Step 2: Compute per-file divergence (data groups vs tree groups, or version mismatch)
+	// A file diverges if the group sets differ OR if assignments changed since tree was built.
+	fileDivergence := make(map[dt.RelFilepath][]int) // filePath → data group IDs (only for divergent files)
+	for filePath, treeGroups := range fileTreeGroups {
+		var dataGroupIDs []int
+		if m.fileBlocks != nil {
+			if blockInfo, ok := m.fileBlocks[filePath]; ok {
+				dataGroupIDs = batch.GetGroupIDsForFile(filePath, blockInfo.Blocks)
+			}
+		}
+		if dataGroupIDs == nil {
+			dataGroupIDs = batch.GetAllGroupIDsForFile(filePath)
+		}
+
+		// Compare data groups vs tree groups
+		dataSet := make(map[int]bool, len(dataGroupIDs))
+		for _, gid := range dataGroupIDs {
+			dataSet[gid] = true
+		}
+
+		diverges := len(dataSet) != len(treeGroups)
+		if !diverges {
+			for gid := range dataSet {
+				if !treeGroups[gid] {
+					diverges = true
+					break
+				}
+			}
+		}
+
+		// Also detect intra-group redistribution via version counter
+		if !diverges {
+			currentVersion := batch.FileAssignmentVersion(filePath)
+			storedVersion := fileTreeVersions[filePath]
+			diverges = currentVersion != storedVersion
+		}
+
+		if diverges {
+			sort.Ints(dataGroupIDs)
+			fileDivergence[filePath] = dataGroupIDs
+		}
+	}
+
+	// Step 3: Apply divergence to ALL file nodes (not just stale ones)
+	for _, rootNode := range tree.Nodes() {
+		m.applyFileDivergence(rootNode, fileDivergence)
 	}
 
 	return m
 }
 
-// updateNodeDivergence recursively updates DivergentGroups on file nodes
-func (m BatchAssignmentTreeModel) updateNodeDivergence(node *bubbletree.Node[BatchAssignmentNodeData]) {
+// collectFileTreeGroups walks the tree and records which groups each file appears in.
+func (m BatchAssignmentTreeModel) collectFileTreeGroups(node *teatree.Node[BatchAssignmentNodeData], result map[dt.RelFilepath]map[int]bool) {
+	data := node.Data()
+	if data.Kind == BANodeFile {
+		if result[data.FilePath] == nil {
+			result[data.FilePath] = make(map[int]bool)
+		}
+		result[data.FilePath][data.GroupID] = true
+	}
+	for _, child := range node.Children() {
+		m.collectFileTreeGroups(child, result)
+	}
+}
+
+// collectFileTreeVersions walks the tree and records the stored AssignmentVersion
+// for each file. Uses the first encountered node's version (all nodes for the same
+// file are built at the same time with the same version).
+func (m BatchAssignmentTreeModel) collectFileTreeVersions(node *teatree.Node[BatchAssignmentNodeData], result map[dt.RelFilepath]int) {
+	data := node.Data()
+	if data.Kind == BANodeFile {
+		if _, exists := result[data.FilePath]; !exists {
+			result[data.FilePath] = data.AssignmentVersion
+		}
+	}
+	for _, child := range node.Children() {
+		m.collectFileTreeVersions(child, result)
+	}
+}
+
+// applyFileDivergence recursively sets DivergentGroups on file nodes.
+// If the file is in fileDivergence, ALL nodes of that file get marked with the
+// data groups — indicating what the file's group membership will be after reorg.
+// Indicators are sticky: once set, they persist until the tree is rebuilt (reorg,
+// batch switch, etc.). This prevents false negatives from intermediate states.
+func (m BatchAssignmentTreeModel) applyFileDivergence(node *teatree.Node[BatchAssignmentNodeData], fileDivergence map[dt.RelFilepath][]int) {
 	data := node.Data()
 
 	if data.Kind == BANodeFile {
-		// Use the GroupID stored in the node data (set when tree was built)
-		// This is the actual tree position, not the batch structure
-		treeGroupID := data.GroupID
-
-		// Calculate divergent groups from fileBlocks
-		var divergentGroups []int
-		if m.fileBlocks != nil {
-			if blockInfo, ok := m.fileBlocks[data.FilePath]; ok {
-				divergentGroups = blockInfo.GetDivergentGroups(treeGroupID)
-				// Sort for consistent display order
-				sort.Ints(divergentGroups)
-			}
+		dataGroups, diverges := fileDivergence[data.FilePath]
+		if diverges {
+			data.DivergentGroups = dataGroups
 		}
-
-		// Update in place
-		data.DivergentGroups = divergentGroups
+		// No else — existing indicators persist until reorg rebuilds the tree
 	}
 
-	// Recurse into children
 	for _, child := range node.Children() {
-		m.updateNodeDivergence(child)
+		m.applyFileDivergence(child, fileDivergence)
 	}
+}
+
+// EnsureFileInTree ensures a file exists somewhere in the tree.
+// Between reorgs, files are NOT moved — only added to "Not Assigned" if not in tree at all.
+// Reorg rebuilds the tree with correct multi-group membership.
+func (m BatchAssignmentTreeModel) EnsureFileInTree(filePath dt.RelFilepath) BatchAssignmentTreeModel {
+	var batch *gompkg.CommitBatch
+	var tree *teatree.Tree[BatchAssignmentNodeData]
+
+	batch = m.review.ActiveBatch()
+	if batch == nil {
+		return m
+	}
+
+	tree = m.model.Tree()
+	if tree == nil {
+		return m
+	}
+
+	// Check if file already exists anywhere in the tree
+	for _, rootNode := range tree.Nodes() {
+		data := rootNode.Data()
+		nodeID := fmt.Sprintf("g%d:%s", data.GroupID, filePath)
+		if tree.FindByID(nodeID) != nil {
+			return m // Already in tree — nothing to do
+		}
+	}
+
+	// File not in tree at all — add to "Not Assigned"
+	groupNodes := make(map[int]*teatree.Node[BatchAssignmentNodeData])
+	for _, node := range tree.Nodes() {
+		data := node.Data()
+		if data.Kind == BANodeCommitGroup || data.Kind == BANodeUnassigned {
+			groupNodes[data.GroupID] = node
+		}
+	}
+
+	targetGroupNode := groupNodes[0]
+	if targetGroupNode == nil {
+		// Create "Not Assigned" pseudo-group node
+		targetGroupNode = teatree.NewNode(
+			"group-unassigned",
+			"Not Assigned",
+			BatchAssignmentNodeData{
+				Kind:      BANodeUnassigned,
+				GroupID:   0,
+				GroupName: "Not Assigned",
+			},
+		)
+		targetGroupNode.SetExpanded(true)
+		nodes := tree.Nodes()
+		nodes = append(nodes, targetGroupNode)
+		tree.SetNodes(nodes)
+	}
+
+	newNodeID := fmt.Sprintf("g%d:%s", 0, filePath)
+	newFileNode := teatree.NewNode(
+		newNodeID,
+		string(filePath.Base()),
+		BatchAssignmentNodeData{
+			Kind:     BANodeFile,
+			FilePath: filePath,
+			GroupID:  0,
+		},
+	)
+	newFileNode.SetText(string(filePath))
+	newFileNode.SetExpanded(false)
+
+	targetParent := m.ensureDirectoryPath(targetGroupNode, dt.RelDirPath(filePath.Dir()), 0)
+	targetParent.InsertChildSorted(newFileNode, func(a, b *teatree.Node[BatchAssignmentNodeData]) bool {
+		return a.Name() < b.Name()
+	})
+
+	return m
 }
 
 // rebuildTree rebuilds the tree using commit-first view
 func (m BatchAssignmentTreeModel) rebuildTree(files []dt.RelFilepath) BatchAssignmentTreeModel {
-	var nodes []*bubbletree.Node[BatchAssignmentNodeData]
+	var nodes []*teatree.Node[BatchAssignmentNodeData]
 
 	// Always use commit-first view (file-first view removed)
 	batch := m.review.ActiveBatch()
@@ -117,12 +270,12 @@ func (m BatchAssignmentTreeModel) rebuildTree(files []dt.RelFilepath) BatchAssig
 		nodes = m.buildCommitFirstTree(batch)
 	}
 
-	provider := NewBatchAssignmentNodeProvider(m.review, m.viewMode)
-	tree := bubbletree.NewTree(nodes, &bubbletree.TreeArgs[BatchAssignmentNodeData]{
+	provider := NewBatchAssignmentNodeProvider(m.review, m.colors)
+	tree := teatree.NewTree(nodes, &teatree.TreeArgs[BatchAssignmentNodeData]{
 		NodeProvider: provider,
 	})
 
-	m.model = bubbletree.NewModel(tree, m.height)
+	m.model = teatree.NewTreeModel(tree, m.height)
 
 	// Restore stored width if we have one (preserves size through rebuild)
 	if m.width > 0 {
@@ -132,22 +285,64 @@ func (m BatchAssignmentTreeModel) rebuildTree(files []dt.RelFilepath) BatchAssig
 	return m
 }
 
+// moduleLabel returns the display label for the module root node.
+// For root modules: repo base name (e.g. "go-dt").
+// For sub-modules: repo base + module path (e.g. "go-dt/dtx").
+func (m BatchAssignmentTreeModel) moduleLabel() string {
+	repoBase := string(m.review.RepoRoot.Base())
+	if m.review.ModulePath.IsRoot() {
+		return repoBase
+	}
+	return repoBase + "/" + string(m.review.ModulePath)
+}
+
+// wrapWithModuleNode wraps or renames tree children to show the module root.
+// For root modules: creates a synthetic directory node wrapping all children.
+// For sub-modules: renames the top-level directory node to the full module label.
+func (m BatchAssignmentTreeModel) wrapWithModuleNode(
+	children []*teatree.Node[BatchAssignmentNodeData],
+	parentGroupID int,
+) []*teatree.Node[BatchAssignmentNodeData] {
+	label := m.moduleLabel()
+	modulePath := m.review.ModulePath
+
+	if modulePath.IsRoot() {
+		// Root module: create synthetic directory node wrapping all children
+		moduleNode := teatree.NewNode(
+			fmt.Sprintf("g%d:module-root", parentGroupID),
+			label,
+			BatchAssignmentNodeData{
+				Kind:     BANodeDirectory,
+				FilePath: ".",
+				GroupID:  parentGroupID,
+			},
+		)
+		moduleNode.SetText(label)
+		moduleNode.SetExpanded(true)
+		moduleNode.SetChildren(children)
+		return []*teatree.Node[BatchAssignmentNodeData]{moduleNode}
+	}
+
+	// Sub-module: find the top-level directory node matching modulePath
+	// and rename its display text to the full module label
+	for _, child := range children {
+		data := child.Data()
+		if data.Kind == BANodeDirectory && string(data.FilePath) == string(modulePath) {
+			child.SetText(label)
+			break
+		}
+	}
+	return children
+}
+
 // buildCommitFirstTree creates tree grouped by commit groups
-func (m BatchAssignmentTreeModel) buildCommitFirstTree(batch *gompkg.CommitBatch) (nodes []*bubbletree.Node[BatchAssignmentNodeData]) {
+func (m BatchAssignmentTreeModel) buildCommitFirstTree(batch *gompkg.CommitBatch) (nodes []*teatree.Node[BatchAssignmentNodeData]) {
 	// Create synthetic root for proper tree depth (same pattern as buildFileFirstTree)
 	// This ensures groupNodes have parent pointers so AncestorIsLastChild() works correctly
-	syntheticRoot := bubbletree.NewNode(".", ".", BatchAssignmentNodeData{
+	syntheticRoot := teatree.NewNode(".", ".", BatchAssignmentNodeData{
 		Kind:     BANodeDirectory,
 		FilePath: ".",
 	})
-
-	// Count non-empty groups to decide on initial expand state
-	nonEmptyGroupCount := 0
-	for _, group := range batch.Groups {
-		if len(m.getFilesForGroup(group)) > 0 {
-			nonEmptyGroupCount++
-		}
-	}
 
 	// Add commit groups that have files assigned (skip empty groups)
 	for _, group := range batch.Groups {
@@ -156,7 +351,7 @@ func (m BatchAssignmentTreeModel) buildCommitFirstTree(batch *gompkg.CommitBatch
 			continue // Skip empty groups
 		}
 
-		groupNode := bubbletree.NewNode(
+		groupNode := teatree.NewNode(
 			fmt.Sprintf("group-%d", group.ID),
 			fmt.Sprintf("%d. %s", group.ID, group.Name),
 			BatchAssignmentNodeData{
@@ -167,11 +362,14 @@ func (m BatchAssignmentTreeModel) buildCommitFirstTree(batch *gompkg.CommitBatch
 		)
 
 		children := m.buildFileTreeNodes(groupNode, files, group.ID)
+		collapseSingleChildDirs(children)
+		children = m.wrapWithModuleNode(children, group.ID)
 		groupNode.SetChildren(children)
 
-		// Auto-expand if only one group, otherwise start collapsed
-		// so users see high-level commit themes first
-		groupNode.SetExpanded(nonEmptyGroupCount == 1)
+		// Default to expanded; RestoreTreeState will collapse any that the
+		// user previously collapsed. This ensures newly created groups are
+		// visible after reorg instead of hidden as collapsed empty-looking nodes.
+		groupNode.SetExpanded(true)
 
 		syntheticRoot.AddChild(groupNode)
 	}
@@ -179,7 +377,7 @@ func (m BatchAssignmentTreeModel) buildCommitFirstTree(batch *gompkg.CommitBatch
 	// Add "Not Assigned" pseudo-group if there are unassigned files
 	unassignedFiles := m.getUnassignedFiles(batch)
 	if len(unassignedFiles) > 0 {
-		unassignedNode := bubbletree.NewNode(
+		unassignedNode := teatree.NewNode(
 			"group-unassigned",
 			"Not Assigned",
 			BatchAssignmentNodeData{
@@ -190,6 +388,8 @@ func (m BatchAssignmentTreeModel) buildCommitFirstTree(batch *gompkg.CommitBatch
 		)
 
 		children := m.buildFileTreeNodes(unassignedNode, unassignedFiles, 0)
+		collapseSingleChildDirs(children)
+		children = m.wrapWithModuleNode(children, 0)
 		unassignedNode.SetChildren(children)
 		unassignedNode.SetExpanded(true) // Start expanded so users see unassigned files
 
@@ -200,13 +400,47 @@ func (m BatchAssignmentTreeModel) buildCommitFirstTree(batch *gompkg.CommitBatch
 	return syntheticRoot.Children()
 }
 
+// collapseSingleChildDirs merges single-child directory chains into one node.
+// e.g., dir "dtx" with sole child dir "test" becomes "dtx/test".
+func collapseSingleChildDirs(nodes []*teatree.Node[BatchAssignmentNodeData]) {
+	for _, node := range nodes {
+		data := node.Data()
+		if data.Kind != BANodeDirectory {
+			continue
+		}
+		// While this dir has exactly one child and that child is also a directory,
+		// merge the child into this node
+		for {
+			children := node.Children()
+			if len(children) != 1 {
+				break
+			}
+			child := children[0]
+			childData := child.Data()
+			if childData.Kind != BANodeDirectory {
+				break
+			}
+			// Merge: combine display name, adopt grandchildren
+			node.SetName(node.Name() + "/" + child.Name())
+			data.FilePath = childData.FilePath
+			node.SetText(string(childData.FilePath))
+			node.SetExpanded(child.IsExpanded() || node.IsExpanded())
+			node.SetChildren(child.Children())
+		}
+		// Recurse into (possibly new) children
+		collapseSingleChildDirs(node.Children())
+	}
+}
+
 // buildFileTreeNodes builds a file/directory tree under the given parent.
 // parentGroupID is the commit group this tree belongs to (0 for unassigned).
 // Used to detect divergent assignments (blocks assigned to other groups).
 // Node IDs are prefixed with group ID to ensure uniqueness across groups.
-func (m BatchAssignmentTreeModel) buildFileTreeNodes(parent *bubbletree.Node[BatchAssignmentNodeData], files []dt.RelFilepath, parentGroupID int) (nodes []*bubbletree.Node[BatchAssignmentNodeData]) {
+func (m BatchAssignmentTreeModel) buildFileTreeNodes(parent *teatree.Node[BatchAssignmentNodeData], files []dt.RelFilepath, parentGroupID int) (nodes []*teatree.Node[BatchAssignmentNodeData]) {
+	batch := m.review.ActiveBatch()
+
 	if len(files) == 0 {
-		return []*bubbletree.Node[BatchAssignmentNodeData]{}
+		return []*teatree.Node[BatchAssignmentNodeData]{}
 	}
 
 	sort.Slice(files, func(i, j int) bool {
@@ -218,7 +452,7 @@ func (m BatchAssignmentTreeModel) buildFileTreeNodes(parent *bubbletree.Node[Bat
 		return fmt.Sprintf("g%d:%s", parentGroupID, path)
 	}
 
-	nodeMap := make(map[string]*bubbletree.Node[BatchAssignmentNodeData])
+	nodeMap := make(map[string]*teatree.Node[BatchAssignmentNodeData])
 	nodeMap["."] = parent
 
 	for _, file := range files {
@@ -243,7 +477,7 @@ func (m BatchAssignmentTreeModel) buildFileTreeNodes(parent *bubbletree.Node[Bat
 				continue
 			}
 
-			dirNode := bubbletree.NewNode(
+			dirNode := teatree.NewNode(
 				makeNodeID(currentPath),
 				filepath.Base(currentPath),
 				BatchAssignmentNodeData{
@@ -263,24 +497,21 @@ func (m BatchAssignmentTreeModel) buildFileTreeNodes(parent *bubbletree.Node[Bat
 			nodeMap[currentPath] = dirNode
 		}
 
-		// Calculate divergent groups for this file
-		var divergentGroups []int
-		if m.fileBlocks != nil {
-			if blockInfo, ok := m.fileBlocks[file]; ok {
-				divergentGroups = blockInfo.GetDivergentGroups(parentGroupID)
-				// Sort for consistent display order
-				sort.Ints(divergentGroups)
-			}
+		// No divergence after a fresh tree build — the tree was just built
+		// reactively from the data, so tree groups match data groups by definition.
+		// Divergence only appears between reorgs via UpdateDivergenceIndicators().
+		var assignmentVersion int
+		if batch != nil {
+			assignmentVersion = batch.FileAssignmentVersion(file)
 		}
-
-		fileNode := bubbletree.NewNode(
+		fileNode := teatree.NewNode(
 			makeNodeID(string(file)),
 			string(file.Base()),
 			BatchAssignmentNodeData{
-				Kind:            BANodeFile,
-				FilePath:        file,
-				GroupID:         parentGroupID, // Store the tree group for divergence calculation
-				DivergentGroups: divergentGroups,
+				Kind:              BANodeFile,
+				FilePath:          file,
+				GroupID:           parentGroupID,
+				AssignmentVersion: assignmentVersion,
 			},
 		)
 		fileNode.SetText(string(file))
@@ -297,225 +528,67 @@ func (m BatchAssignmentTreeModel) buildFileTreeNodes(parent *bubbletree.Node[Bat
 	return parent.Children()
 }
 
-// getFilesForGroup returns ALL files assigned to this group.
-// Files stay in their assigned group even if their blocks point to other groups.
-// Block-level assignments are tracked separately for divergence indicators.
+// getFilesForGroup derives files that belong to this group reactively.
+// Scans batch.FileAssignments and returns files where at least one line is assigned to group.ID.
 func (m BatchAssignmentTreeModel) getFilesForGroup(group *gompkg.CommitGroup) (files []dt.RelFilepath) {
-	files = make([]dt.RelFilepath, 0, len(group.Assignments))
-	for _, assignment := range group.Assignments {
-		files = append(files, assignment.FilePath)
+	batch := m.review.ActiveBatch()
+	if batch == nil {
+		return nil
 	}
-	return files
+	return batch.FilePathsForGroup(group.ID)
 }
 
-// getUnassignedFiles returns files that are not in any group's Assignments list.
-// These are files in fileBlocks that haven't been assigned a home group yet.
+// getUnassignedFiles returns files that should appear under the "Not Assigned" node.
+// A file belongs here if it has ANY unassigned content (group 0 lines), even if
+// other lines are assigned to non-zero groups. This is reactive multi-group membership.
 func (m BatchAssignmentTreeModel) getUnassignedFiles(batch *gompkg.CommitBatch) (files []dt.RelFilepath) {
-	// Collect all files that have a home group (are in some group's Assignments)
-	filesWithHomeGroup := make(map[dt.RelFilepath]bool)
-
-	for _, group := range batch.Groups {
-		for _, assignment := range group.Assignments {
-			filesWithHomeGroup[assignment.FilePath] = true
+	if m.fileBlocks != nil {
+		// Have runtime block info — use it for accurate unassignment detection.
+		// GetGroupIDsForFile checks both stored assignments AND unrecorded blocks.
+		for path, blockInfo := range m.fileBlocks {
+			groupIDs := batch.GetGroupIDsForFile(path, blockInfo.Blocks)
+			for _, gid := range groupIDs {
+				if gid == 0 {
+					files = append(files, path)
+					break
+				}
+			}
 		}
+		return files
 	}
 
-	// Find files in fileBlocks that don't have a home group
-	for path := range m.fileBlocks {
-		if !filesWithHomeGroup[path] {
-			files = append(files, path)
+	// No runtime block info — fall back to stored assignment data.
+	for _, assignment := range batch.FileAssignments {
+		// Files with no blocks are fully unassigned
+		if len(assignment.Blocks) == 0 {
+			files = append(files, assignment.FilePath)
+			continue
+		}
+		// Files with any block having group 0 lines
+		if batch.FileHasGroupAssignment(assignment, 0) {
+			files = append(files, assignment.FilePath)
 		}
 	}
-
 	return files
 }
 
-// getAllFiles returns all files from the review
+// getAllFiles returns all files from the review's active batch
 func (m BatchAssignmentTreeModel) getAllFiles() (files []dt.RelFilepath) {
 	batch := m.review.ActiveBatch()
 	if batch == nil {
 		return []dt.RelFilepath{}
 	}
 
-	fileSet := make(map[dt.RelFilepath]bool)
-	for _, group := range batch.Groups {
-		for _, assignment := range group.Assignments {
-			fileSet[assignment.FilePath] = true
-		}
-	}
-
-	files = make([]dt.RelFilepath, 0, len(fileSet))
-	for file := range fileSet {
-		files = append(files, file)
+	files = make([]dt.RelFilepath, 0, len(batch.FileAssignments))
+	for _, assignment := range batch.FileAssignments {
+		files = append(files, assignment.FilePath)
 	}
 
 	return files
 }
 
-// fileMove represents a file that needs to be moved from one group to another
-type fileMove struct {
-	filePath    dt.RelFilepath
-	fromGroupID int
-	toGroupID   int
-	fileNode    *bubbletree.Node[BatchAssignmentNodeData]
-}
-
-// ReorganizeInPlace moves files to their dominant groups without rebuilding the tree.
-// Returns the number of files moved.
-func (m BatchAssignmentTreeModel) ReorganizeInPlace() (BatchAssignmentTreeModel, int) {
-	tree := m.model.Tree()
-	if tree == nil {
-		return m, 0
-	}
-
-	batch := m.review.ActiveBatch()
-	if batch == nil {
-		return m, 0
-	}
-
-	// Build map of group ID to group node
-	groupNodes := make(map[int]*bubbletree.Node[BatchAssignmentNodeData])
-	for _, node := range tree.Nodes() {
-		data := node.Data()
-		if data.Kind == BANodeCommitGroup || data.Kind == BANodeUnassigned {
-			groupNodes[data.GroupID] = node
-		}
-	}
-
-	// Collect files that need to move
-	var moves []fileMove
-
-	// Walk tree to find files with divergent assignments
-	for _, rootNode := range tree.Nodes() {
-		m.collectFileMoves(rootNode, &moves)
-	}
-
-	if len(moves) == 0 {
-		return m, 0
-	}
-
-	// Execute moves
-	for _, move := range moves {
-		m.moveFileNode(move.fileNode, move.fromGroupID, move.toGroupID, groupNodes)
-	}
-
-	// Clear divergence indicators on all moved files (they're now in correct groups)
-	for _, move := range moves {
-		// Find the file node in its new location
-		newNodeID := fmt.Sprintf("g%d:%s", move.toGroupID, move.filePath)
-		if newNode := tree.FindByID(newNodeID); newNode != nil {
-			data := newNode.Data()
-			data.DivergentGroups = nil
-			data.GroupID = move.toGroupID
-		}
-	}
-
-	return m, len(moves)
-}
-
-// collectFileMoves recursively finds files that should move to a different group
-func (m BatchAssignmentTreeModel) collectFileMoves(node *bubbletree.Node[BatchAssignmentNodeData], moves *[]fileMove) {
-	data := node.Data()
-
-	if data.Kind == BANodeFile && len(data.DivergentGroups) > 0 {
-		// File has divergent assignments - determine dominant group
-		dominantGroup := m.getDominantGroupForFile(data.FilePath)
-		if dominantGroup != data.GroupID && dominantGroup != 0 {
-			*moves = append(*moves, fileMove{
-				filePath:    data.FilePath,
-				fromGroupID: data.GroupID,
-				toGroupID:   dominantGroup,
-				fileNode:    node,
-			})
-		}
-	}
-
-	// Recurse into children
-	for _, child := range node.Children() {
-		m.collectFileMoves(child, moves)
-	}
-}
-
-// getDominantGroupForFile returns the group ID with the most assigned lines
-func (m BatchAssignmentTreeModel) getDominantGroupForFile(filePath dt.RelFilepath) int {
-	blockInfo, ok := m.fileBlocks[filePath]
-	if !ok || blockInfo == nil {
-		return 0
-	}
-
-	// Count lines per group
-	groupLineCounts := make(map[int]int)
-	for _, block := range blockInfo.Blocks {
-		for _, groupID := range block.LineGroupIDs {
-			if groupID != 0 {
-				groupLineCounts[groupID]++
-			}
-		}
-	}
-
-	// Find group with most lines
-	maxLines := 0
-	dominantGroup := 0
-	for groupID, count := range groupLineCounts {
-		if count > maxLines {
-			maxLines = count
-			dominantGroup = groupID
-		}
-	}
-
-	return dominantGroup
-}
-
-// moveFileNode moves a file node from one group to another
-func (m BatchAssignmentTreeModel) moveFileNode(
-	fileNode *bubbletree.Node[BatchAssignmentNodeData],
-	fromGroupID, toGroupID int,
-	groupNodes map[int]*bubbletree.Node[BatchAssignmentNodeData],
-) {
-	data := fileNode.Data()
-	filePath := data.FilePath
-
-	// Remove from current parent
-	parent := fileNode.Parent()
-	if parent != nil {
-		parent.RemoveChild(fileNode.ID())
-		// Clean up empty directory nodes
-		m.cleanupEmptyDirs(parent)
-	}
-
-	// Find or create target location
-	targetGroup := groupNodes[toGroupID]
-	if targetGroup == nil {
-		return // Target group doesn't exist
-	}
-
-	// Create directory path in target group if needed
-	// Convert DirPath to RelDirPath (both are string-based types)
-	targetParent := m.ensureDirectoryPath(targetGroup, dt.RelDirPath(filePath.Dir()), toGroupID)
-
-	// Create new file node with correct ID for target group
-	newNodeID := fmt.Sprintf("g%d:%s", toGroupID, filePath)
-	newFileNode := bubbletree.NewNode(
-		newNodeID,
-		string(filePath.Base()),
-		BatchAssignmentNodeData{
-			Kind:            BANodeFile,
-			FilePath:        filePath,
-			GroupID:         toGroupID,
-			DivergentGroups: nil, // No longer divergent
-		},
-	)
-	newFileNode.SetText(string(filePath))
-	newFileNode.SetExpanded(false)
-
-	// Insert in sorted order
-	targetParent.InsertChildSorted(newFileNode, func(a, b *bubbletree.Node[BatchAssignmentNodeData]) bool {
-		return a.Name() < b.Name()
-	})
-}
-
 // cleanupEmptyDirs removes empty directory nodes up the tree
-func (m BatchAssignmentTreeModel) cleanupEmptyDirs(node *bubbletree.Node[BatchAssignmentNodeData]) {
+func (m BatchAssignmentTreeModel) cleanupEmptyDirs(node *teatree.Node[BatchAssignmentNodeData]) {
 	data := node.Data()
 
 	// Only clean up directory nodes
@@ -539,10 +612,10 @@ func (m BatchAssignmentTreeModel) cleanupEmptyDirs(node *bubbletree.Node[BatchAs
 
 // ensureDirectoryPath creates directory nodes as needed and returns the parent for the file
 func (m BatchAssignmentTreeModel) ensureDirectoryPath(
-	groupNode *bubbletree.Node[BatchAssignmentNodeData],
+	groupNode *teatree.Node[BatchAssignmentNodeData],
 	dirPath dt.RelDirPath,
 	groupID int,
-) *bubbletree.Node[BatchAssignmentNodeData] {
+) *teatree.Node[BatchAssignmentNodeData] {
 	if dirPath == "" || dirPath == "." {
 		return groupNode
 	}
@@ -570,7 +643,7 @@ func (m BatchAssignmentTreeModel) ensureDirectoryPath(
 		nodeID := makeNodeID(currentPath)
 
 		// Check if directory already exists
-		var existingDir *bubbletree.Node[BatchAssignmentNodeData]
+		var existingDir *teatree.Node[BatchAssignmentNodeData]
 		for _, child := range currentParent.Children() {
 			if child.ID() == nodeID {
 				existingDir = child
@@ -584,7 +657,7 @@ func (m BatchAssignmentTreeModel) ensureDirectoryPath(
 		}
 
 		// Create new directory node
-		dirNode := bubbletree.NewNode(
+		dirNode := teatree.NewNode(
 			nodeID,
 			string(segment),
 			BatchAssignmentNodeData{
@@ -597,7 +670,7 @@ func (m BatchAssignmentTreeModel) ensureDirectoryPath(
 		dirNode.SetExpanded(true) // Expand so new file is visible
 
 		// Insert in sorted order
-		currentParent.InsertChildSorted(dirNode, func(a, b *bubbletree.Node[BatchAssignmentNodeData]) bool {
+		currentParent.InsertChildSorted(dirNode, func(a, b *teatree.Node[BatchAssignmentNodeData]) bool {
 			return a.Name() < b.Name()
 		})
 
@@ -623,12 +696,12 @@ func (m BatchAssignmentTreeModel) SelectedFile() (file dt.RelFilepath, ok bool) 
 }
 
 // FocusedNode returns the currently focused node
-func (m BatchAssignmentTreeModel) FocusedNode() *bubbletree.Node[BatchAssignmentNodeData] {
+func (m BatchAssignmentTreeModel) FocusedNode() *teatree.Node[BatchAssignmentNodeData] {
 	return m.model.FocusedNode()
 }
 
 // Tree returns the underlying tree structure
-func (m BatchAssignmentTreeModel) Tree() *bubbletree.Tree[BatchAssignmentNodeData] {
+func (m BatchAssignmentTreeModel) Tree() *teatree.Tree[BatchAssignmentNodeData] {
 	return m.model.Tree()
 }
 
@@ -636,6 +709,42 @@ func (m BatchAssignmentTreeModel) Tree() *bubbletree.Tree[BatchAssignmentNodeDat
 func (m BatchAssignmentTreeModel) SetFocusedNode(nodeID string) BatchAssignmentTreeModel {
 	m.model = m.model.SetFocusedNode(nodeID)
 	return m
+}
+
+// FocusFile finds the first file node matching filePath in the tree and focuses it.
+// Used after reorg when the old node ID no longer exists (file changed groups).
+func (m BatchAssignmentTreeModel) FocusFile(filePath dt.RelFilepath) BatchAssignmentTreeModel {
+	tree := m.model.Tree()
+	if tree == nil {
+		return m
+	}
+
+	// Walk all nodes to find the first file node matching the path
+	for _, rootNode := range tree.Nodes() {
+		nodeID := m.findFileNodeID(rootNode, filePath)
+		if nodeID != "" {
+			m.model = m.model.SetFocusedNode(nodeID)
+			return m
+		}
+	}
+
+	return m
+}
+
+// findFileNodeID recursively searches for a file node matching the given path.
+// Returns the node ID if found, empty string otherwise.
+func (m BatchAssignmentTreeModel) findFileNodeID(node *teatree.Node[BatchAssignmentNodeData], filePath dt.RelFilepath) string {
+	data := node.Data()
+	if data.Kind == BANodeFile && data.FilePath == filePath {
+		return node.ID()
+	}
+	for _, child := range node.Children() {
+		nodeID := m.findFileNodeID(child, filePath)
+		if nodeID != "" {
+			return nodeID
+		}
+	}
+	return ""
 }
 
 // SetSize updates the model dimensions
@@ -659,7 +768,7 @@ func (m BatchAssignmentTreeModel) Update(msg tea.Msg) (BatchAssignmentTreeModel,
 }
 
 // View renders the tree
-func (m BatchAssignmentTreeModel) View() string {
+func (m BatchAssignmentTreeModel) View() tea.View {
 	return m.model.View()
 }
 
@@ -702,7 +811,7 @@ func (m BatchAssignmentTreeModel) CaptureTreeState() *gompkg.TreeUIState {
 // captureNodeState recursively captures expanded state for a node and its children.
 // Stores both expanded and collapsed states to properly restore nodes that differ
 // from their build-time defaults (e.g., the "unassigned" group starts expanded).
-func (m BatchAssignmentTreeModel) captureNodeState(node *bubbletree.Node[BatchAssignmentNodeData], expandedNodes map[string]bool) {
+func (m BatchAssignmentTreeModel) captureNodeState(node *teatree.Node[BatchAssignmentNodeData], expandedNodes map[string]bool) {
 	// Store expanded state for nodes that have children (leaf nodes don't expand)
 	if len(node.Children()) > 0 {
 		expandedNodes[node.ID()] = node.IsExpanded()
@@ -741,7 +850,7 @@ func (m BatchAssignmentTreeModel) RestoreTreeState(state *gompkg.TreeUIState) Ba
 }
 
 // restoreNodeState recursively applies expanded state to a node and its children
-func (m BatchAssignmentTreeModel) restoreNodeState(node *bubbletree.Node[BatchAssignmentNodeData], expandedNodes map[string]bool) {
+func (m BatchAssignmentTreeModel) restoreNodeState(node *teatree.Node[BatchAssignmentNodeData], expandedNodes map[string]bool) {
 	expanded, hasState := expandedNodes[node.ID()]
 	if hasState {
 		node.SetExpanded(expanded)
@@ -750,4 +859,44 @@ func (m BatchAssignmentTreeModel) restoreNodeState(node *bubbletree.Node[BatchAs
 	for _, child := range node.Children() {
 		m.restoreNodeState(child, expandedNodes)
 	}
+}
+
+// ExpandInitialLevel expands directory nodes beneath each group node until
+// leaf files become visible. Call only when no saved TreeUIState exists.
+func (m BatchAssignmentTreeModel) ExpandInitialLevel() BatchAssignmentTreeModel {
+	tree := m.model.Tree()
+	if tree == nil {
+		return m
+	}
+
+	// Group nodes (CommitGroup, Unassigned) are already expanded by buildCommitFirstTree.
+	// Recursively expand directory-only levels until files are visible.
+	for _, groupNode := range tree.Nodes() {
+		for _, child := range groupNode.Children() {
+			expandUntilFilesVisible(child)
+		}
+	}
+
+	return m
+}
+
+// ResetExpansion collapses all nodes then re-expands using the smart
+// expand algorithm (expand directory-only levels until files are visible).
+func (m BatchAssignmentTreeModel) ResetExpansion() BatchAssignmentTreeModel {
+	tree := m.model.Tree()
+	if tree == nil {
+		return m
+	}
+
+	tree.CollapseAll()
+
+	// Re-expand group nodes (they should always be expanded)
+	for _, groupNode := range tree.Nodes() {
+		groupNode.SetExpanded(true)
+		for _, child := range groupNode.Children() {
+			expandUntilFilesVisible(child)
+		}
+	}
+
+	return m
 }

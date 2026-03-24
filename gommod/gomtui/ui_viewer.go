@@ -4,17 +4,19 @@ import (
 	"context"
 	"log/slog"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/mikeschinkel/go-dt"
-	"github.com/mikeschinkel/gomion/gommod/bubblestatus"
-	"github.com/mikeschinkel/gomion/gommod/bubbleutils"
+	"github.com/mikeschinkel/go-tealeaves/teacrumbs"
+	"github.com/mikeschinkel/go-tealeaves/teaguide"
+	"github.com/mikeschinkel/go-tealeaves/teastatus"
+	"github.com/mikeschinkel/go-tealeaves/teautils"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 	"github.com/mikeschinkel/gomion/gommod/goutils"
 )
 
-// UIViewer is the interface all UI views must implement
-type UIViewer interface {
+// StackViewer is the interface all stack-based UI views must implement.
+type StackViewer interface {
 	tea.Model // Init(), Update(), View()
 
 	// Lifecycle
@@ -29,7 +31,10 @@ type UIViewer interface {
 
 	// HandleDrillDown creates the next viewer for drill-down navigation
 	// Returns the new viewer to push onto the stack, or an error if drill-down not supported
-	HandleDrillDown(msg DrillDownMsg, ctx AppDrillDownContext) (UIViewer, error)
+	HandleDrillDown(msg DrillDownMsg, args DrillDownArgs) (StackViewer, error)
+
+	// Breadcrumb returns the breadcrumb for this view at render time.
+	Breadcrumb() teacrumbs.Crumb
 
 	// Rendering
 
@@ -37,33 +42,18 @@ type UIViewer interface {
 
 	// Key bindings
 
-	GetKeyBindings() []bubbleutils.KeyMeta // View-specific key bindings
+	GetKeyBindings() []teautils.KeyMeta // View-specific key bindings
 
 	// Status bar
 
-	// StatusMenuItems returns menu items visible RIGHT NOW in the status bar.
-	// Called on every View() render, enabling dynamic visibility.
-	StatusMenuItems() []bubblestatus.MenuItem
-
 	// StatusIndicators returns right-side status indicators.
 	// Return nil for no indicators.
-	StatusIndicators() []bubblestatus.StatusIndicator
+	StatusIndicators() []teastatus.StatusIndicator
 
 	// Content dimensions
 
 	ContentHeight() int // Height needed excluding borders/chrome
 	ContentWidth() int  // Width needed excluding borders/chrome
-}
-
-// Breadcrumb represents a navigation breadcrumb entry
-type Breadcrumb struct {
-	Text string // Display text for the breadcrumb
-}
-
-// DynamicBreadcrumb is an optional interface that views can implement to provide
-// dynamic breadcrumb text. If not implemented, the static Breadcrumb.Text is used.
-type DynamicBreadcrumb interface {
-	CurrentBreadcrumb() string
 }
 
 // ModuleInfoProvider is an optional interface that views can implement
@@ -74,41 +64,58 @@ type ModuleInfoProvider interface {
 	ModuleInfo() *goutils.ModuleInfo
 }
 
-// VerifiedStateSetter is an optional interface for views that track verification state.
+// VerifiedStateUpdater is an optional interface for views that track verification state.
 // Used to update cached viewers when verification status changes.
-type VerifiedStateSetter interface {
-	SetVerified(verified bool)
+type VerifiedStateUpdater interface {
+	WithVerified(verified bool) StackViewer
+}
+
+// GuideDataProvider is an optional interface for views that provide
+// context-aware workflow guidance. Views implementing this will have
+// their guide content shown when the user opens the guide overlay.
+type GuideDataProvider interface {
+	BuildGuideData() teaguide.GuideData
 }
 
 // UISelector identifies which UI to use
 type UISelector string
 
 const (
-	CommitTargetUI      UISelector = "commit-target"
-	FileIntentUI        UISelector = "file-intent"
-	BatchAssignmentUI   UISelector = "batch-assignment"
+	CommitTargetUI    UISelector = "commit-target"
+	FileIntentUI      UISelector = "file-intent"
+	BatchAssignmentUI UISelector = "batch-assignment"
+	TaggingUI         UISelector = "tagging"
 )
 
 // DrillDownMsg signals that a view wants to drill down
 type DrillDownMsg struct {
-	Selector        UISelector
-	ModulePath      string     // Module path to drill into
-	RepoRoot        dt.DirPath // Git repository root for loading the correct commit plan
-	Breadcrumb      Breadcrumb // Breadcrumb label for navigation
-	HasDependencies bool       // True if module has in-flux dependencies (non-leaf)
-	IsVerified      bool       // True if verification passed before entering
+	Selector         UISelector
+	ModulePath       string     // Module path to drill into
+	RepoRoot         dt.DirPath // Git repository root for loading the correct commit plan
+	HasDependencies  bool       // True if module has in-flux dependencies (non-leaf)
+	IsVerified       bool       // True if verification passed before entering
+	CommitGroupPaths []string   // All paths in the commit group (primary + companions)
+}
+
+// transitionLoadingMsg signals that a loading overlay should be shown
+// before a blocking operation (e.g., drill-down that loads diff data).
+type transitionLoadingMsg struct {
+	message string
 }
 
 // DrillUpMsg signals user wants to go back
 type DrillUpMsg struct{}
 
-// AppDrillDownContext provides shared resources for creating viewers during drill-down
-type AppDrillDownContext struct {
-	Context      context.Context
-	Logger       *slog.Logger
-	Width        int
-	Height       int
-	CommitScope  gomion.CommitScope
-	UserRepo     *gitutils.Repo         // Current user repo
-	CommitPlans  *CommitPlanService     // Service for getting CommitPlan instances
+// DrillDownArgs provides shared resources for creating viewers during drill-down
+type DrillDownArgs struct {
+	Context     context.Context
+	Logger      *slog.Logger
+	Width       int
+	Height      int
+	CommitScope gomion.CommitScope
+	UserRepo    *gitutils.Repo         // Current user repo
+	CommitPlans *CommitPlanService     // Service for getting CommitPlan instances
+	Palette     GomionPalette          // System + app color palette
+	Theme       teautils.Theme         // Derived UI theme
+	KeyRegistry *teautils.KeyRegistry  // Shared key registry for status bar/guide derivation
 }

@@ -114,6 +114,11 @@ type VerifyArgs struct {
 
 	// Context for cancellation
 	Ctx context.Context
+
+	// CanaryDir is a persistent directory for the pre-flight build cache check.
+	// A trivial Go program is written here and compiled to detect stale caches
+	// from Go version upgrades. If empty, the canary check uses a temp directory.
+	CanaryDir dt.DirPath
 }
 
 // DefaultCLITimeout is the default per-tool timeout for CLI usage
@@ -128,7 +133,7 @@ const DefaultTimeout = DefaultCLITimeout
 // AllTools returns the list of all available verification tools.
 // "tidy" runs first (sequentially), then remaining tools run in parallel.
 func AllTools() []string {
-	return []string{"tidy", "vet", "test", "lint"}
+	return []string{"tidy", "vet", "test", "lint", "gopls"}
 }
 
 // ToolRunnerFunc is a function signature for running a verification tool

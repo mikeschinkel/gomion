@@ -1,7 +1,7 @@
 package gompkg
 
 import (
-	"github.com/mikeschinkel/gomion/gommod/bubbledep"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 )
 
 // NodeMeta contains pre-computed information about a tree node
@@ -13,26 +13,28 @@ type NodeMeta struct {
 }
 
 // AnalyzeTree performs a complete analysis of the tree and returns metadata for each node
-func AnalyzeTree(t *bubbledep.Tree, determineKind func(bubbledep.Node) (TargetKind, bool)) map[*bubbledep.Tree]*NodeMeta {
-	meta := make(map[*bubbledep.Tree]*NodeMeta)
+func AnalyzeTree(t *teatree.Node[GomionNodeData], determineKind func(*teatree.Node[GomionNodeData]) (TargetKind, bool)) map[*teatree.Node[GomionNodeData]]*NodeMeta {
+	meta := make(map[*teatree.Node[GomionNodeData]]*NodeMeta)
 
-	// Pass 1: Calculate max depths (bottom-up)
-	calculateDepths(t, meta)
+	// Pass 1: Calculate max depths (bottom-up, tracking visited to handle cycles)
+	visited := make(map[*teatree.Node[GomionNodeData]]bool)
+	calculateDepths(t, meta, visited)
 
 	// Pass 2: Count references (top-down, tracking visited to handle shared dependencies)
-	visited := make(map[*bubbledep.Tree]bool)
+	clear(visited)
 	countReferences(t, meta, visited)
 
 	// Pass 3: Determine module kinds (if callback provided)
 	if determineKind != nil {
-		determineKinds(t, meta, determineKind)
+		clear(visited)
+		determineKinds(t, meta, visited, determineKind)
 	}
 
 	return meta
 }
 
 // ensureMeta ensures a metadata entry exists for the given tree node and returns it
-func ensureMeta(t *bubbledep.Tree, meta map[*bubbledep.Tree]*NodeMeta) *NodeMeta {
+func ensureMeta(t *teatree.Node[GomionNodeData], meta map[*teatree.Node[GomionNodeData]]*NodeMeta) *NodeMeta {
 	if meta[t] == nil {
 		meta[t] = &NodeMeta{}
 	}
@@ -40,29 +42,36 @@ func ensureMeta(t *bubbledep.Tree, meta map[*bubbledep.Tree]*NodeMeta) *NodeMeta
 }
 
 // calculateDepths computes MaxDepth for each node (bottom-up traversal)
-func calculateDepths(t *bubbledep.Tree, meta map[*bubbledep.Tree]*NodeMeta) (maxDepth int) {
+// Uses visited set to break cycles (shared nodes via dependency cache)
+func calculateDepths(t *teatree.Node[GomionNodeData], meta map[*teatree.Node[GomionNodeData]]*NodeMeta, visited map[*teatree.Node[GomionNodeData]]bool) (maxDepth int) {
 	var childDepth int
-	var child *bubbledep.Tree
+	var child *teatree.Node[GomionNodeData]
 	var m *NodeMeta
 
 	if t == nil {
 		goto end
 	}
 
+	// Break cycles: skip nodes already being processed in this traversal path
+	if visited[t] {
+		goto end
+	}
+	visited[t] = true
+
 	// Ensure meta entry exists
 	m = ensureMeta(t, meta)
 
 	// Base case: leaf node has depth 0
-	if len(t.Children) == 0 {
+	if !t.HasChildren() {
 		m.MaxDepth = 0
 		maxDepth = 0
-		goto end
+		goto done
 	}
 
 	// Recursive case: max of children's depths + 1
 	maxDepth = 0
-	for _, child = range t.Children {
-		childDepth = calculateDepths(child, meta)
+	for _, child = range t.Children() {
+		childDepth = calculateDepths(child, meta, visited)
 		if childDepth > maxDepth {
 			maxDepth = childDepth
 		}
@@ -70,13 +79,17 @@ func calculateDepths(t *bubbledep.Tree, meta map[*bubbledep.Tree]*NodeMeta) (max
 	maxDepth++
 	m.MaxDepth = maxDepth
 
+done:
+	// Unmark for backtracking (allows visiting from different paths)
+	visited[t] = false
+
 end:
 	return maxDepth
 }
 
 // countReferences counts how many times each node is referenced in the tree
-func countReferences(t *bubbledep.Tree, meta map[*bubbledep.Tree]*NodeMeta, visited map[*bubbledep.Tree]bool) {
-	var child *bubbledep.Tree
+func countReferences(t *teatree.Node[GomionNodeData], meta map[*teatree.Node[GomionNodeData]]*NodeMeta, visited map[*teatree.Node[GomionNodeData]]bool) {
+	var child *teatree.Node[GomionNodeData]
 	var m *NodeMeta
 
 	if t == nil {
@@ -98,7 +111,7 @@ func countReferences(t *bubbledep.Tree, meta map[*bubbledep.Tree]*NodeMeta, visi
 	m.ReferenceCount++
 
 	// Recurse to children
-	for _, child = range t.Children {
+	for _, child = range t.Children() {
 		countReferences(child, meta, visited)
 	}
 
@@ -110,8 +123,9 @@ end:
 }
 
 // determineKinds sets ModuleKind for each node using the provided callback
-func determineKinds(t *bubbledep.Tree, meta map[*bubbledep.Tree]*NodeMeta, determiner func(bubbledep.Node) (TargetKind, bool)) {
-	var child *bubbledep.Tree
+// Uses visited set to break cycles (shared nodes via dependency cache)
+func determineKinds(t *teatree.Node[GomionNodeData], meta map[*teatree.Node[GomionNodeData]]*NodeMeta, visited map[*teatree.Node[GomionNodeData]]bool, determiner func(*teatree.Node[GomionNodeData]) (TargetKind, bool)) {
+	var child *teatree.Node[GomionNodeData]
 	var m *NodeMeta
 	var kind TargetKind
 	var ok bool
@@ -120,20 +134,29 @@ func determineKinds(t *bubbledep.Tree, meta map[*bubbledep.Tree]*NodeMeta, deter
 		goto end
 	}
 
+	// Break cycles: skip nodes already being processed in this traversal path
+	if visited[t] {
+		goto end
+	}
+	visited[t] = true
+
 	// Ensure metadata entry exists
 	m = ensureMeta(t, meta)
 
 	// Use callback to determine kind
-	kind, ok = determiner(t.Node)
+	kind, ok = determiner(t)
 	if ok {
 		m.ModuleKind = kind
 		m.ModuleKindSet = true
 	}
 
 	// Recurse to children
-	for _, child = range t.Children {
-		determineKinds(child, meta, determiner)
+	for _, child = range t.Children() {
+		determineKinds(child, meta, visited, determiner)
 	}
+
+	// Unmark for backtracking (allows visiting from different paths)
+	visited[t] = false
 
 end:
 	return

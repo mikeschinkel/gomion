@@ -14,14 +14,15 @@ type AnalysisResult interface {
 	AnalysisSummary(format OutputFormat) string
 }
 
-// VerdictType indicates compatibility assessment
-type VerdictType string
+// FindingType indicates compatibility assessment
+type FindingType string
 
 const (
-	VerdictUnspecified      VerdictType = ""
-	VerdictBreaking         VerdictType = "breaking"
-	VerdictLikelyCompatible VerdictType = "likely-compatible" // NEVER claim absolute "compatible"
-	VerdictMaybeCompatible  VerdictType = "maybe-compatible"
-	VerdictUnknown          VerdictType = "unknown"
-	VerdictNoChanges        VerdictType = "no-changes"
+	FindingUnspecified              FindingType = ""
+	FindingBreaking                 FindingType = "breaking"
+	FindingLikelyCompatible         FindingType = "likely-compatible" // NEVER claim absolute "compatible"
+	FindingMaybeCompatible          FindingType = "maybe-compatible"
+	FindingUnknown                  FindingType = "unknown"
+	FindingNoChanges                FindingType = "no-changes"
+	FindingUserReviewedNonBreaking  FindingType = "user-reviewed-non-breaking"
 )

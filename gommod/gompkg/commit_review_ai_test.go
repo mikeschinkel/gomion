@@ -116,8 +116,8 @@ That's my analysis.`
 	}
 
 	expectedMsg := "Add feature X"
-	if take.Groups[0].Message != expectedMsg {
-		t.Errorf("Group[0].Message = %q, want %q", take.Groups[0].Message, expectedMsg)
+	if take.Groups[0].ActiveMessage() != expectedMsg {
+		t.Errorf("Group[0].ActiveMessage() = %q, want %q", take.Groups[0].ActiveMessage(), expectedMsg)
 	}
 }
 

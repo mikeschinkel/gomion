@@ -22,7 +22,7 @@ type Repo struct {
 	Remote GitRemote
 }
 
-func OpenRepo(dir dt.DirPath) (repo *Repo, err error) {
+func OpenRepo(ctx context.Context, dir dt.DirPath) (repo *Repo, err error) {
 	var root dt.DirPath
 	var out []byte
 
@@ -43,13 +43,13 @@ func OpenRepo(dir dt.DirPath) (repo *Repo, err error) {
 	}
 
 	// Get current branch
-	repo.Branch, err = repo.currentBranch()
+	repo.Branch, err = repo.currentBranch(ctx)
 	if err != nil {
 		goto end
 	}
 
 	// Get Remote name
-	repo.Remote, err = repo.currentRemote()
+	repo.Remote, err = repo.currentRemote(ctx)
 	if err != nil {
 		goto end
 	}
@@ -61,8 +61,8 @@ end:
 	return repo, err
 }
 
-func (r *Repo) RevParse(ref string) (string, error) {
-	out, err := r.runGit(context.Background(), r.Root, "rev-parse", ref)
+func (r *Repo) RevParse(ctx context.Context, ref string) (string, error) {
+	out, err := r.runGit(ctx, r.Root, "rev-parse", ref)
 	if err != nil {
 		return "", err
 	}
@@ -98,8 +98,8 @@ end:
 	return m, err
 }
 
-func (r *Repo) IsDirty() (bool, error) {
-	out, err := r.Status(context.Background(), nil)
+func (r *Repo) IsDirty(ctx context.Context) (bool, error) {
+	out, err := r.Status(ctx, nil)
 	if err != nil {
 		return false, err
 	}
@@ -107,23 +107,23 @@ func (r *Repo) IsDirty() (bool, error) {
 }
 
 // IsDirtyInPath checks if there are uncommitted changes within a specific path
-func (r *Repo) IsDirtyInPath(relPath dt.PathSegments) (bool, error) {
-	out, err := r.Status(context.Background(), &StatusArgs{Path: relPath})
+func (r *Repo) IsDirtyInPath(ctx context.Context, relPath dt.PathSegments) (bool, error) {
+	out, err := r.Status(ctx, &StatusArgs{Path: relPath})
 	if err != nil {
 		return false, err
 	}
 	return strings.TrimSpace(out) != "", nil
 }
 
-func (r *Repo) UpstreamState() (us UpstreamState, err error) {
+func (r *Repo) UpstreamState(ctx context.Context) (us UpstreamState, err error) {
 	var out string
 	var fields []string
 
-	_, err = r.runGit(context.Background(), r.Root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+	_, err = r.runGit(ctx, r.Root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
 	if err != nil {
 		goto end
 	}
-	out, err = r.runGit(context.Background(), r.Root, "rev-list", "--left-right", "--count", "HEAD...@{u}")
+	out, err = r.runGit(ctx, r.Root, "rev-list", "--left-right", "--count", "HEAD...@{u}")
 	if err != nil {
 		goto end
 	}
@@ -141,9 +141,9 @@ end:
 }
 
 // currentBranch returns the name of the current branch
-func (r *Repo) currentBranch() (ref GitRef, err error) {
+func (r *Repo) currentBranch(ctx context.Context) (ref GitRef, err error) {
 	var branch string
-	branch, err = r.runGit(context.Background(), r.Root, "rev-parse", "--abbrev-ref", "HEAD")
+	branch, err = r.runGit(ctx, r.Root, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
 		goto end
 	}
@@ -153,11 +153,11 @@ end:
 }
 
 // currentRenote the name of the upstream Remote (typically "origin")
-func (r *Repo) currentRemote() (remote GitRemote, err error) {
+func (r *Repo) currentRemote(ctx context.Context) (remote GitRemote, err error) {
 	var out string
 	var parts []string
 
-	out, err = r.runGit(context.Background(), r.Root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+	out, err = r.runGit(ctx, r.Root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
 	if err != nil {
 		goto end
 	}
@@ -177,7 +177,7 @@ end:
 
 // CurrentRemoteURL returns the push URL of the current remote
 // Tries get-url first, falls back to parsing remote -v output
-func (r *Repo) CurrentRemoteURL() (url dt.URL, err error) {
+func (r *Repo) CurrentRemoteURL(ctx context.Context) (url dt.URL, err error) {
 	var remoteName string
 	var out string
 	var lines []string
@@ -191,14 +191,14 @@ func (r *Repo) CurrentRemoteURL() (url dt.URL, err error) {
 	}
 
 	// Try get-url first (simpler, but may not work on all git versions)
-	u, err = r.runGit(context.Background(), r.Root, "remote", "get-url", remoteName)
+	u, err = r.runGit(ctx, r.Root, "remote", "get-url", remoteName)
 	if err == nil && strings.TrimSpace(u) != "" {
 		url, err = dt.ParseURL(strings.TrimSpace(u))
 		goto end
 	}
 
 	// Fall back to parsing remote -v output
-	out, err = r.runGit(context.Background(), r.Root, "remote", "-v")
+	out, err = r.runGit(ctx, r.Root, "remote", "-v")
 	if err != nil {
 		goto end
 	}
@@ -233,63 +233,26 @@ type StatusCounts struct {
 func (r *Repo) StatusCounts(ctx context.Context, args *StatusArgs) (counts StatusCounts, err error) {
 	var out string
 	var lines []string
-
-	out, err = r.Status(ctx, args)
-	if err != nil {
-		goto end
-	}
-	lines = strings.Split(strings.TrimSpace(out), "\n")
-	for _, line := range lines {
-		if line == "" {
-			continue
-		}
-		if len(line) < 2 {
-			continue
-		}
-		x := line[0] // Index (staged) status
-		y := line[1] // Worktree (unstaged) status
-
-		// Untracked files
-		if x == '?' && y == '?' {
-			counts.Untracked++
-			continue
-		}
-
-		// Staged changes
-		if x != ' ' && x != '?' {
-			counts.Staged++
-		}
-
-		// Unstaged changes
-		if y != ' ' && y != '?' {
-			counts.Unstaged++
-		}
-	}
-
-end:
-	return counts, err
-}
-
-// StatusCountsInPathExcluding returns counts of staged, unstaged, and untracked files within a specific path,
-// excluding files in specified subpaths (e.g., to exclude submodules)
-func (r *Repo) StatusCountsInPathExcluding(relPath dt.PathSegments, excludePaths []dt.PathSegments) (counts StatusCounts, err error) {
-	var out string
-	var lines []string
 	var pathPrefix string
 
-	// Get status for the entire path
-	out, err = r.Status(context.Background(), &StatusArgs{Path: relPath})
+	if args == nil {
+		args = &StatusArgs{}
+	}
+
+	out, err = r.Status(ctx, args)
 	if err != nil {
 		goto end
 	}
 
 	// Build path prefix for filtering (with trailing slash if not root)
 	// Note: "." means current directory (same as empty string for our purposes)
-	if relPath != "" && relPath != "." {
-		pathPrefix = string(relPath) + "/"
+	if !args.Path.IsRoot() {
+		pathPrefix = string(args.Path) + "/"
 	}
 
-	lines = strings.Split(strings.TrimSpace(out), "\n")
+	// TrimRight (not TrimSpace): leading characters are meaningful git status codes.
+	// E.g., " M file" starts with space meaning "not staged" — TrimSpace would strip it.
+	lines = strings.Split(strings.TrimRight(out, "\n\r"), "\n")
 	for _, line := range lines {
 		var filePath string
 		var shouldExclude bool
@@ -301,32 +264,32 @@ func (r *Repo) StatusCountsInPathExcluding(relPath dt.PathSegments, excludePaths
 			continue
 		}
 
-		// Extract file path from git status output (format: "XY path" where XY is 2-char status)
-		filePath = strings.TrimSpace(line[3:])
+		// Apply exclude paths if any were specified
+		if len(args.ExcludePaths) > 0 {
+			// Extract file path (format: "XY path" where XY is 2-char status)
+			filePath = strings.TrimSpace(line[3:])
 
-		// Remove the path prefix to get relative path within module
-		if pathPrefix != "" {
-			if !strings.HasPrefix(filePath, pathPrefix) {
-				continue // Not in our path
+			// Remove the path prefix to get relative path within module
+			if pathPrefix != "" {
+				if !strings.HasPrefix(filePath, pathPrefix) {
+					continue
+				}
+				filePath = strings.TrimPrefix(filePath, pathPrefix)
 			}
-			filePath = strings.TrimPrefix(filePath, pathPrefix)
-		}
 
-		// Check if this file is in an excluded subpath
-		shouldExclude = false
-		for _, excludePath := range excludePaths {
-			excludePrefix := string(excludePath) + "/"
-			if strings.HasPrefix(filePath, excludePrefix) || filePath == string(excludePath) {
-				shouldExclude = true
-				break
+			// Check if this file is in an excluded subpath
+			for _, excludePath := range args.ExcludePaths {
+				excludePrefix := string(excludePath) + "/"
+				if strings.HasPrefix(filePath, excludePrefix) || filePath == string(excludePath) {
+					shouldExclude = true
+					break
+				}
+			}
+			if shouldExclude {
+				continue
 			}
 		}
 
-		if shouldExclude {
-			continue
-		}
-
-		// Count this file
 		x := line[0] // Index (staged) status
 		y := line[1] // Worktree (unstaged) status
 
@@ -372,14 +335,14 @@ func (r *Repo) toIntPtr(s string) (n *int) {
 	return n
 }
 
-func (r *Repo) Tags(ctx context.Context, prefix string) (tags []string, err error) {
+func (r *Repo) Tags(ctx context.Context, prefix dt.PathSegments) (tags []string, err error) {
 	out, err := r.runGit(ctx, r.Root, "tag", "--list")
 	if err != nil {
 		goto end
 	}
 
 	// Normalize prefix: "." means root (same as empty)
-	if prefix == "." {
+	if prefix.IsRoot() {
 		prefix = ""
 	}
 
@@ -388,9 +351,9 @@ func (r *Repo) Tags(ctx context.Context, prefix string) (tags []string, err erro
 		switch {
 		case tag == "":
 			continue
-		case prefix == "" && strings.Contains(tag, "/"):
+		case prefix.IsRoot() && strings.Contains(tag, "/"):
 			continue
-		case prefix != "" && !strings.HasPrefix(tag, prefix+"/"):
+		case !prefix.IsRoot() && !strings.HasPrefix(tag, string(prefix)+"/"):
 			continue
 		}
 		tags = append(tags, tag)
@@ -400,7 +363,7 @@ end:
 }
 
 // RemoteTags returns all tags from the remote repository
-func (r *Repo) RemoteTags(ctx context.Context, prefix string) (tags []string, err error) {
+func (r *Repo) RemoteTags(ctx context.Context, prefix dt.PathSegments) (tags []string, err error) {
 	var out string
 	var remoteName string
 
@@ -417,7 +380,7 @@ func (r *Repo) RemoteTags(ctx context.Context, prefix string) (tags []string, er
 	}
 
 	// Normalize prefix: "." means root (same as empty)
-	if prefix == "." {
+	if prefix.IsRoot() {
 		prefix = ""
 	}
 
@@ -447,9 +410,9 @@ func (r *Repo) RemoteTags(ctx context.Context, prefix string) (tags []string, er
 
 		// Apply prefix filter
 		switch {
-		case prefix == "" && strings.Contains(tag, "/"):
+		case prefix.IsRoot() && strings.Contains(tag, "/"):
 			continue
-		case prefix != "" && !strings.HasPrefix(tag, prefix+"/"):
+		case !prefix.IsRoot() && !strings.HasPrefix(tag, string(prefix)+"/"):
 			continue
 		}
 
@@ -462,7 +425,7 @@ end:
 
 // CompareRemoteTags checks if remote has newer tags than local
 // Returns: missingTags (tags on remote but not local), error
-func (r *Repo) CompareRemoteTags(ctx context.Context, prefix string) (missingTags []string, err error) {
+func (r *Repo) CompareRemoteTags(ctx context.Context, prefix dt.PathSegments) (missingTags []string, err error) {
 	var localTags []string
 	var remoteTags []string
 	var localTagSet map[string]bool
@@ -523,7 +486,7 @@ func (r *Repo) LatestTag(ctx context.Context, headCommit string, args *LatestTag
 		panic("AllowNonSemver option for Repo.LatestTag() is not yet implemented")
 	}
 
-	tags, err = r.Tags(ctx, string(args.ModuleRelPath))
+	tags, err = r.Tags(ctx, args.ModuleRelPath)
 
 	if err != nil {
 		goto end
@@ -614,10 +577,68 @@ end:
 	return lines, err
 }
 
-func (r *Repo) DiffNumStat(fromRef, toRef string, patterns ...string) ([]string, error) {
+// DiffStatEntry represents a single file's change statistics from git diff --numstat
+type DiffStatEntry struct {
+	Path       string
+	Insertions int
+	Deletions  int
+}
+
+// DiffStatRange returns parsed file stats for the range fromRef..toRef, optionally
+// filtered by paths. Results are sorted by total changes (insertions+deletions) descending.
+// Binary files (shown as "-\t-\t<path>" by git) get Insertions=0, Deletions=0.
+func (r *Repo) DiffStatRange(ctx context.Context, fromRef, toRef string, paths []string) (entries []DiffStatEntry, err error) {
+	var out string
+	var lines []string
+
+	args := []string{"diff", "--numstat", fmt.Sprintf("%s..%s", fromRef, toRef)}
+	if len(paths) > 0 {
+		args = append(args, "--")
+		args = append(args, paths...)
+	}
+
+	out, err = r.runGit(ctx, r.Root, args...)
+	if err != nil {
+		err = NewErr(ErrDiffStatRange, err)
+		goto end
+	}
+
+	lines = strings.Split(strings.TrimSpace(out), "\n")
+	entries = make([]DiffStatEntry, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		fields := strings.SplitN(line, "\t", 3)
+		if len(fields) < 3 {
+			continue
+		}
+		entry := DiffStatEntry{Path: fields[2]}
+		// Binary files show "-" for both insertions and deletions
+		if fields[0] != "-" {
+			entry.Insertions, _ = strconv.Atoi(fields[0])
+		}
+		if fields[1] != "-" {
+			entry.Deletions, _ = strconv.Atoi(fields[1])
+		}
+		entries = append(entries, entry)
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		totalI := entries[i].Insertions + entries[i].Deletions
+		totalJ := entries[j].Insertions + entries[j].Deletions
+		return totalI > totalJ
+	})
+
+end:
+	return entries, err
+}
+
+func (r *Repo) DiffNumStat(ctx context.Context, fromRef, toRef string, patterns ...string) ([]string, error) {
 	args := []string{"diff", "--numstat", fmt.Sprintf("%s..%s", fromRef, toRef), "--"}
 	args = append(args, patterns...)
-	out, err := r.runGit(context.Background(), r.Root, args...)
+	out, err := r.runGit(ctx, r.Root, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -737,4 +758,372 @@ end:
 
 func (r *Repo) runGit(ctx context.Context, dir dt.DirPath, args ...string) (string, error) {
 	return newGitRunner(dir).runGit(ctx, runGitArgs{Command: args})
+}
+
+// CreateTagArgs provides arguments for CreateTag
+type CreateTagArgs struct {
+	TagName string // Required: tag name (e.g. "v1.2.3" or "gommod/v1.0.0")
+	Message string // Required: annotated tag message
+	Commit  string // Optional: commit to tag (defaults to HEAD)
+}
+
+// CreateTag creates an annotated git tag
+func (r *Repo) CreateTag(ctx context.Context, args CreateTagArgs) (err error) {
+	var commit string
+
+	commit = args.Commit
+	if commit == "" {
+		commit = "HEAD"
+	}
+
+	_, err = r.runGit(ctx, r.Root, "tag", "-a", args.TagName, "-m", args.Message, commit)
+
+	return err
+}
+
+// Push pushes the current branch to the remote
+func (r *Repo) Push(ctx context.Context) (output string, err error) {
+	var remote RemoteName
+
+	remote = r.Remote.Name
+	if remote == "" {
+		remote = "origin"
+	}
+
+	output, err = r.runGit(ctx, r.Root, "push", string(remote), string(r.Branch))
+
+	return output, err
+}
+
+// PushAll pushes both code and tags to the remote
+func (r *Repo) PushAll(ctx context.Context) (output string, err error) {
+	var remote RemoteName
+
+	remote = r.Remote.Name
+	if remote == "" {
+		remote = "origin"
+	}
+
+	output, err = r.runGit(ctx, r.Root, "push", string(remote), string(r.Branch), "--follow-tags")
+
+	return output, err
+}
+
+// PushTags pushes all tags to the remote
+func (r *Repo) PushTags(ctx context.Context) (output string, err error) {
+	var remote RemoteName
+
+	remote = r.Remote.Name
+	if remote == "" {
+		remote = "origin"
+	}
+
+	output, err = r.runGit(ctx, r.Root, "push", "--tags", string(remote))
+
+	return output, err
+}
+
+// PushTag pushes a tag to the remote
+func (r *Repo) PushTag(ctx context.Context, tagName string) (err error) {
+	var remote RemoteName
+
+	remote = r.Remote.Name
+	if remote == "" {
+		remote = "origin"
+	}
+
+	_, err = r.runGit(ctx, r.Root, "push", string(remote), tagName)
+
+	return err
+}
+
+// DeleteTag deletes a local tag
+func (r *Repo) DeleteTag(ctx context.Context, tagName string) (err error) {
+	_, err = r.runGit(ctx, r.Root, "tag", "-d", tagName)
+	return err
+}
+
+// DeleteRemoteTag deletes a remote tag
+func (r *Repo) DeleteRemoteTag(ctx context.Context, tagName string) (err error) {
+	var remote RemoteName
+
+	remote = r.Remote.Name
+	if remote == "" {
+		remote = "origin"
+	}
+
+	_, err = r.runGit(ctx, r.Root, "push", string(remote), ":refs/tags/"+tagName)
+
+	return err
+}
+
+// commitRecordSep is the record separator for git log output with multi-line bodies.
+// Must not contain null bytes — OS rejects them in exec arguments.
+const commitRecordSep = "---COMMIT_RECORD_SEP---"
+
+// CommitsSinceTag returns commits between a tag and HEAD, optionally filtered by paths.
+// Returns commits in reverse chronological order (newest first).
+func (r *Repo) CommitsSinceTag(ctx context.Context, fromTag string, paths []string) (entries []CommitLogEntry, err error) {
+	var out string
+	var records []string
+
+	// Build git log command
+	// Format: hash<TAB>subject<TAB>date<TAB>body<RECORD_SEP>
+	args := []string{
+		"log",
+		fromTag + "..HEAD",
+		"--format=%H\t%s\t%aI\t%b" + commitRecordSep,
+	}
+
+	// Add path filter if specified
+	if len(paths) > 0 {
+		args = append(args, "--")
+		args = append(args, paths...)
+	}
+
+	out, err = r.runGit(ctx, r.Root, args...)
+	if err != nil {
+		goto end
+	}
+
+	out = strings.TrimSpace(out)
+	if out == "" {
+		goto end
+	}
+
+	records = strings.Split(out, commitRecordSep)
+	entries = make([]CommitLogEntry, 0, len(records))
+	for _, record := range records {
+		record = strings.TrimSpace(record)
+		if record == "" {
+			continue
+		}
+		parts := strings.SplitN(record, "\t", 4)
+		if len(parts) < 3 {
+			continue
+		}
+		entry := CommitLogEntry{
+			Hash:       parts[0],
+			Subject:    parts[1],
+			AuthorDate: parts[2],
+		}
+		if len(parts) >= 4 {
+			entry.Body = strings.TrimSpace(parts[3])
+		}
+		entries = append(entries, entry)
+	}
+
+end:
+	return entries, err
+}
+
+// CommitLogEntry represents a single entry from git log
+type CommitLogEntry struct {
+	Hash       string // Full commit hash
+	Subject    string // First line of commit message
+	Body       string // Remaining commit message body (may be empty)
+	AuthorDate string // ISO 8601 date
+}
+
+// CurrentBranch returns the name of the current branch.
+func (r *Repo) CurrentBranch(ctx context.Context) (ref GitRef, err error) {
+	return r.currentBranch(ctx)
+}
+
+// FilesChangedArgs provides arguments for FilesChanged.
+type FilesChangedArgs struct {
+	CommitHash string   // Required: the commit to inspect
+	Paths      []string // Optional: filter to these paths
+}
+
+// FilesChanged returns the list of files changed in a specific commit.
+func (r *Repo) FilesChanged(ctx context.Context, args FilesChangedArgs) (files []string, err error) {
+	var out string
+
+	gitArgs := []string{"diff-tree", "--no-commit-id", "--name-only", "-r", args.CommitHash}
+	if len(args.Paths) > 0 {
+		gitArgs = append(gitArgs, "--")
+		gitArgs = append(gitArgs, args.Paths...)
+	}
+
+	out, err = r.runGit(ctx, r.Root, gitArgs...)
+	if err != nil {
+		err = NewErr(ErrFilesChanged, err)
+		goto end
+	}
+
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		files = append(files, line)
+	}
+
+end:
+	return files, err
+}
+
+// CommitDiff returns the full unified diff for a commit.
+// Runs: git show --format="" <hash>
+func (r *Repo) CommitDiff(ctx context.Context, hash string) (diff string, err error) {
+	diff, err = r.runGit(ctx, r.Root, "show", "--format=", hash)
+	if err != nil {
+		err = NewErr(ErrCommitDiff, err)
+		goto end
+	}
+	diff = strings.TrimSpace(diff)
+end:
+	return diff, err
+}
+
+// CommitFileDiff returns the diff for a single file in a commit.
+// Runs: git diff <hash>^..<hash> -- <path>
+func (r *Repo) CommitFileDiff(ctx context.Context, hash, path string) (diff string, err error) {
+	diff, err = r.runGit(ctx, r.Root, "diff", hash+"^.."+hash, "--", path)
+	if err != nil {
+		err = NewErr(ErrCommitFileDiff, err)
+		goto end
+	}
+	diff = strings.TrimSpace(diff)
+end:
+	return diff, err
+}
+
+// Branches returns all local branch names.
+func (r *Repo) Branches(ctx context.Context) (branches []string, err error) {
+	var out string
+
+	out, err = r.runGit(ctx, r.Root, "branch", "--list", "--format=%(refname:short)")
+	if err != nil {
+		err = NewErr(ErrBranches, err)
+		goto end
+	}
+
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		branches = append(branches, line)
+	}
+
+end:
+	return branches, err
+}
+
+// CommitsBetweenTags returns commits between two tags (exclusive of fromTag, inclusive of toTag).
+// Returns commits in reverse chronological order (newest first).
+func (r *Repo) CommitsBetweenTags(ctx context.Context, fromTag, toTag string, paths []string) (entries []CommitLogEntry, err error) {
+	var out string
+	var records []string
+
+	args := []string{
+		"log",
+		fromTag + ".." + toTag,
+		"--format=%H\t%s\t%aI\t%b" + commitRecordSep,
+	}
+
+	if len(paths) > 0 {
+		args = append(args, "--")
+		args = append(args, paths...)
+	}
+
+	out, err = r.runGit(ctx, r.Root, args...)
+	if err != nil {
+		err = NewErr(ErrCommitLog, err)
+		goto end
+	}
+
+	out = strings.TrimSpace(out)
+	if out == "" {
+		goto end
+	}
+
+	records = strings.Split(out, commitRecordSep)
+	entries = make([]CommitLogEntry, 0, len(records))
+	for _, record := range records {
+		record = strings.TrimSpace(record)
+		if record == "" {
+			continue
+		}
+		parts := strings.SplitN(record, "\t", 4)
+		if len(parts) < 3 {
+			continue
+		}
+		entry := CommitLogEntry{
+			Hash:       parts[0],
+			Subject:    parts[1],
+			AuthorDate: parts[2],
+		}
+		if len(parts) >= 4 {
+			entry.Body = strings.TrimSpace(parts[3])
+		}
+		entries = append(entries, entry)
+	}
+
+end:
+	return entries, err
+}
+
+// CommitsOnBranch returns commits unique to a branch (not on the current branch).
+// Returns commits in reverse chronological order (newest first).
+func (r *Repo) CommitsOnBranch(ctx context.Context, branch string, paths []string) (entries []CommitLogEntry, err error) {
+	var out string
+	var records []string
+	var currentBranch GitRef
+
+	currentBranch, err = r.currentBranch(ctx)
+	if err != nil {
+		goto end
+	}
+
+	{
+		args := []string{
+			"log",
+			string(currentBranch) + ".." + branch,
+			"--format=%H\t%s\t%aI\t%b" + commitRecordSep,
+		}
+
+		if len(paths) > 0 {
+			args = append(args, "--")
+			args = append(args, paths...)
+		}
+
+		out, err = r.runGit(ctx, r.Root, args...)
+		if err != nil {
+			err = NewErr(ErrCommitLog, err)
+			goto end
+		}
+	}
+
+	out = strings.TrimSpace(out)
+	if out == "" {
+		goto end
+	}
+
+	records = strings.Split(out, commitRecordSep)
+	entries = make([]CommitLogEntry, 0, len(records))
+	for _, record := range records {
+		record = strings.TrimSpace(record)
+		if record == "" {
+			continue
+		}
+		parts := strings.SplitN(record, "\t", 4)
+		if len(parts) < 3 {
+			continue
+		}
+		entry := CommitLogEntry{
+			Hash:       parts[0],
+			Subject:    parts[1],
+			AuthorDate: parts[2],
+		}
+		if len(parts) >= 4 {
+			entry.Body = strings.TrimSpace(parts[3])
+		}
+		entries = append(entries, entry)
+	}
+
+end:
+	return entries, err
 }

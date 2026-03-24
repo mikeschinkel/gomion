@@ -27,7 +27,7 @@ func GenerateWithAnalysis(ctx context.Context, args GenerateWithAnalysisArgs) (m
 	var cacheKey string
 
 	// OpenRepo repo to check for staged changes
-	repo, err = gitutils.OpenRepo(args.ModuleDir)
+	repo, err = gitutils.OpenRepo(ctx, args.ModuleDir)
 	if err != nil {
 		err = NewErr(ErrCommitMsg, "operation", "open_repo", err)
 		goto end
@@ -90,7 +90,7 @@ func GenerateMessage(ctx context.Context, moduleDir dt.DirPath, analysisResults 
 	var branch string
 
 	// OpenRepo repo
-	repo, err = gitutils.OpenRepo(moduleDir)
+	repo, err = gitutils.OpenRepo(ctx, moduleDir)
 	if err != nil {
 		err = NewErr(ErrCommitMsg, "operation", "open_repo", err)
 		goto end

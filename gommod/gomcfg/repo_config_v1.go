@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/mikeschinkel/go-dt"
@@ -22,11 +21,30 @@ const (
 	RepoConfigFile dt.Filename = "config.json"
 )
 
+// CompanionGroupV1 defines a group of companion modules that commit and tag as a unit
+type CompanionGroupV1 struct {
+	Paths   []string `json:"paths"`   // Which companions are grouped (e.g., ["/", "cmd/acme/"])
+	TagWith string   `json:"tagWith"` // Which path's tag prefix to use ("" or "/" for root-level tags)
+}
+
 // RepoConfigV1 represents per-repository configuration stored in .gomion/config.json
 // This config is committed to the repo and shared across the team.
 type RepoConfigV1 struct {
-	Version      int                   `json:"version"`
-	Verification *VerificationConfigV1 `json:"verification,omitempty"`
+	Version         int                   `json:"version"`
+	Verification    *VerificationConfigV1 `json:"verification,omitempty"`
+	CompanionGroups []CompanionGroupV1    `json:"companionGroups,omitempty"`
+
+	// AutoRemoveExternalReplaces skips the confirmation modal for removing
+	// external replace directives before verification.
+	AutoRemoveExternalReplaces bool `json:"autoRemoveExternalReplaces,omitempty"`
+
+	// AutoPushAfterCommit skips the push confirmation modal and pushes
+	// automatically after a successful commit.
+	AutoPushAfterCommit bool `json:"autoPushAfterCommit,omitempty"`
+
+	// AutoPushAfterTag skips the push confirmation modal and pushes
+	// tags automatically after tag creation.
+	AutoPushAfterTag bool `json:"autoPushAfterTag,omitempty"`
 }
 
 // VerificationConfigV1 contains verification-specific settings
@@ -91,13 +109,9 @@ func LoadRepoConfigV1(ctx context.Context, repoDir dt.DirPath) (config *RepoConf
 		goto end
 	}
 
-	configPath = dt.Filepath(filepath.Join(
-		string(repoRoot),
-		string(RepoConfigDir),
-		string(RepoConfigFile),
-	))
+	configPath = dt.FilepathJoin3(repoRoot, RepoConfigDir, RepoConfigFile)
 
-	data, err = os.ReadFile(string(configPath))
+	data, err = configPath.ReadFile()
 	if errors.Is(err, os.ErrNotExist) {
 		// File doesn't exist - return nil config, nil error
 		config = nil
@@ -105,19 +119,57 @@ func LoadRepoConfigV1(ctx context.Context, repoDir dt.DirPath) (config *RepoConf
 		goto end
 	}
 	if err != nil {
-		err = NewErr(ErrFailedToLoadRepoConfig, "path", string(configPath), err)
+		err = NewErr(ErrFailedToLoadRepoConfig, "path", configPath, err)
 		goto end
 	}
 
 	config = &RepoConfigV1{}
 	err = json.Unmarshal(data, config)
 	if err != nil {
-		err = NewErr(ErrFailedToParseRepoConfig, "path", string(configPath), err)
+		err = NewErr(ErrFailedToParseRepoConfig, "path", configPath, err)
 		goto end
 	}
 
 end:
 	return config, err
+}
+
+// SaveRepoConfigV1 saves repo config to .gomion/config.json
+func SaveRepoConfigV1(ctx context.Context, repoDir dt.DirPath, config *RepoConfigV1) (err error) {
+	var repoRoot dt.DirPath
+	var configDir dt.DirPath
+	var configPath dt.Filepath
+	var data []byte
+
+	repoRoot, err = gitutils.FindRepoRoot(ctx, repoDir)
+	if err != nil {
+		goto end
+	}
+
+	configDir = dt.DirPathJoin(repoRoot, RepoConfigDir)
+	err = configDir.MkdirAll(0755)
+	if err != nil {
+		err = NewErr(ErrFailedToSaveRepoConfig, "path", configDir, err)
+		goto end
+	}
+
+	configPath = dt.FilepathJoin(configDir, RepoConfigFile)
+
+	data, err = json.MarshalIndent(config, "", "\t")
+	if err != nil {
+		err = NewErr(ErrFailedToSaveRepoConfig, "path", configPath, err)
+		goto end
+	}
+
+	data = append(data, '\n')
+	err = configPath.WriteFile(data, 0644)
+	if err != nil {
+		err = NewErr(ErrFailedToSaveRepoConfig, "path", configPath, err)
+		goto end
+	}
+
+end:
+	return err
 }
 
 // GetTimeout returns the verification timeout as a duration

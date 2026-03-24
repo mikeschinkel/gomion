@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -27,7 +26,7 @@ func RunTidy(ctx context.Context, moduleDir dt.DirPath, args ToolRunnerArgs) (re
 	var cmd *exec.Cmd
 	var timeout time.Duration
 	var start time.Time
-	var goModPath, goSumPath string
+	var goModPath, goSumPath dt.Filepath
 	var goModHashBefore, goSumHashBefore string
 	var goModHashAfter, goSumHashAfter string
 	var changes TidyChangeInfo
@@ -46,8 +45,8 @@ func RunTidy(ctx context.Context, moduleDir dt.DirPath, args ToolRunnerArgs) (re
 	defer cancel()
 
 	// Compute checksums before tidy
-	goModPath = filepath.Join(string(moduleDir), "go.mod")
-	goSumPath = filepath.Join(string(moduleDir), "go.sum")
+	goModPath = dt.FilepathJoin(moduleDir, "go.mod")
+	goSumPath = dt.FilepathJoin(moduleDir, "go.sum")
 
 	goModHashBefore, err = fileChecksum(goModPath)
 	if err != nil {
@@ -119,11 +118,11 @@ end:
 
 // fileChecksum computes SHA256 checksum of a file.
 // Returns empty string and error if file doesn't exist or can't be read.
-func fileChecksum(path string) (checksum string, err error) {
+func fileChecksum(path dt.Filepath) (checksum string, err error) {
 	var f *os.File
 	var h = sha256.New()
 
-	f, err = os.Open(path)
+	f, err = path.Open()
 	if err != nil {
 		goto end
 	}

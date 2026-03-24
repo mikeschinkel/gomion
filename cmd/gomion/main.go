@@ -6,5 +6,6 @@ import (
 
 // main is the application entry point for gomion
 func main() {
+	
 	gommod.RunCLI()
 }

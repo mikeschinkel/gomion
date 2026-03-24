@@ -40,7 +40,6 @@ var ErrCannotExtractModulePath = errors.New("cannot extract module path")
 var ErrNoRepoRoot = errors.New("no repository root")
 
 var ErrGoModuleNameNotParsed = errors.New("name for Go module not parsed")
-var ErrNoRepoFoundForGoModule = errors.New("no repo found for Go module")
 var ErrNotImplemented = errors.New("not implemented")
 
 //goland:noinspection GoErrorStringFormat
@@ -67,3 +66,20 @@ var (
 	// ErrInvalidFileIntent indicates an invalid file intent value
 
 )
+
+// ErrInvalidCommitReview indicates the commit review data is invalid
+var ErrInvalidCommitReview = errors.New("invalid commit review")
+
+// ErrInvalidBatchSource indicates an invalid batch source value
+var ErrInvalidBatchSource = errors.New("invalid batch source")
+
+// Dependency cascade errors
+var (
+	ErrCascadeUpdate = errors.New("cascade update")
+)
+
+// Require check errors
+var (
+	ErrRequireCheck = errors.New("require check")
+)
+

@@ -2,18 +2,18 @@ package gomtui
 
 import (
 	"github.com/mikeschinkel/go-dt"
-	"github.com/mikeschinkel/gomion/gommod/bubbletree"
+	"github.com/mikeschinkel/go-tealeaves/teatree"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 )
 
-type FileIntentNode = bubbletree.FileNode
+type FileIntentNode = teatree.FileNode
 
 // getChildFiles extracts File pointers from a tree node's direct children.
 // Filters out folders (nodes with children) and returns only files.
 // Used to get the list of files to display in directory table.
 
 type NodeChildrenGetter[T any] interface {
-	Children() []*bubbletree.Node[T]
+	Children() []*teatree.Node[T]
 }
 
 func GetNodeChildData[T any](getter NodeChildrenGetter[T]) (datum []*T) {
