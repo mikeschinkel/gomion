@@ -99,6 +99,9 @@ type FileIntentModel struct {
 	// State
 	Err     error           // Any error to display
 	context context.Context // Context for async operations
+
+	// Debug: monotonic counter to track message processing order
+	updateSeq *int64 // pointer so it survives value-receiver copies
 }
 
 // FileIntentModelArgs contains parameters for creating a new FileIntentModel
@@ -146,6 +149,7 @@ func NewFileIntentModel(args FileIntentModelArgs) (m FileIntentModel) {
 		keyRegistry:      args.KeyRegistry,
 		//FileCache:      make(FileCache),
 		dirMetaLoaded: make(map[dt.RelDirPath]struct{}),
+		updateSeq:     new(int64),
 	}
 
 	// Load Go module path from go.mod
@@ -377,7 +381,9 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	var cmds []tea.Cmd
 
-	m.Logger.Info("FileIntentModel.Update()", teaMsgAttrs(msg))
+	seq := *m.updateSeq
+	*m.updateSeq++
+	m.Logger.Info("FileIntentModel.Update()", "seq", seq, teaMsgAttrs(msg))
 
 	// Let modals handle message first (if open)
 	// Modal returns non-nil cmd when it handles the message
@@ -503,6 +509,7 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.IsContentView && m.FilesTable.Ready() {
 			m.FilesTable = m.FilesTable.refreshTable()
 		}
+		m.Logger.Info("FileIntentModel.Update() return", "seq", seq, "batch_size", len(cmds))
 		return m, tea.Batch(cmds...)
 
 	case refreshIntentLayoutMsg:
@@ -639,9 +646,7 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		m.dirMetaLoaded[msg.relDirPath] = struct{}{}
 
-		// Force full repaint so the newly-created table renders cleanly
-		// (without this, Bubble Tea's differential renderer shows stale content)
-		cmds = appendCmd(cmds, clearScreenCmd)
+		// clearScreenCmd removed — was masking a message-ordering bug
 
 		// After table created, identify small files and start sequential loading
 		var smallFiles []dt.RelFilepath
@@ -659,6 +664,7 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = m.cmds.requestNextFileContentCmd(smallFiles[0], smallFiles[1:])
 			cmds = appendCmd(cmds, cmd)
 		}
+		m.Logger.Info("FileIntentModel.Update() return", "seq", seq, "batch_size", len(cmds))
 		return m, tea.Batch(cmds...)
 
 	// ========================================================================
@@ -730,6 +736,7 @@ end:
 			// Here to stop Goland from complaining
 		}
 	}
+	m.Logger.Info("FileIntentModel.Update() return", "seq", seq, "batch_size", len(cmds))
 	return m, tea.Batch(cmds...)
 }
 
@@ -1296,7 +1303,6 @@ func (m FileIntentModel) OnEnter() tea.Cmd {
 		// (intents may have changed in BatchAssignment).
 		// refreshTable() reads cursor position from the existing grid,
 		// so row and column position are preserved automatically.
-		// Note: clearScreenCmd is already sent by app_model's DrillDown/DrillUp handlers.
 		return m.cmds.refreshTableCmd()
 	}
 	return m.Init()

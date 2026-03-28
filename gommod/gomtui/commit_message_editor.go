@@ -9,9 +9,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mikeschinkel/go-tealeaves/teadrpdwn"
+	"github.com/mikeschinkel/go-tealeaves/teafields"
 	"github.com/mikeschinkel/go-tealeaves/teastatus"
-	"github.com/mikeschinkel/go-tealeaves/teatxtsnip"
+	"github.com/mikeschinkel/go-tealeaves/teatext"
 	"github.com/mikeschinkel/go-tealeaves/teautils"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
@@ -57,7 +57,7 @@ const (
 
 // editorState stores per-group editor state (selection, cursor position, unsaved edits)
 type editorState struct {
-	selection      teatxtsnip.Selection
+	selection      teatext.Selection
 	subjectCursor  int
 	bodyCursorRow  int
 	bodyCursorCol  int
@@ -77,12 +77,12 @@ type CommitMessageEditor struct {
 	palette GomionPalette
 	theme   teautils.Theme
 
-	// Text inputs for editing (both use teatxtsnip for clipboard support)
-	titleInput teatxtsnip.TextSnipModel // Single-line mode (subject text)
-	bodyInput  teatxtsnip.TextSnipModel // Multi-line mode
+	// Text inputs for editing (both use teatext for clipboard support)
+	titleInput teatext.TextSnipModel // Single-line mode (subject text)
+	bodyInput  teatext.TextSnipModel // Multi-line mode
 
 	// Conventional commit type dropdown
-	typeDropdown     teadrpdwn.DropdownModel
+	typeDropdown     teafields.DropdownModel
 	selectedType     string // "" = unset, "none" = explicit none, "feat"/"fix"/etc.
 	typeDropdownOpen bool
 
@@ -111,7 +111,7 @@ type CommitMessageEditor struct {
 // NewCommitMessageEditor creates a new commit message editor
 func NewCommitMessageEditor(logger *slog.Logger, palette GomionPalette, theme teautils.Theme) CommitMessageEditor {
 	// Initialize title input (single-line with selection/clipboard support)
-	titleInput := teatxtsnip.NewTextSnipModel(&teatxtsnip.TextSnipModelArgs{SingleLine: true})
+	titleInput := teatext.NewTextSnipModel(&teatext.TextSnipModelArgs{SingleLine: true})
 	titleInput.Placeholder = "Enter commit subject (50 chars recommended)"
 	titleInput.CharLimit = 0 // No hard limit; overlong lines get red styling
 	titleInput.SetWidth(subjectBoxWidth)
@@ -124,7 +124,7 @@ func NewCommitMessageEditor(logger *slog.Logger, palette GomionPalette, theme te
 	titleInput = titleInput.SetLogger(logger)
 
 	// Initialize body textarea (multi-line) with selection support
-	bodyInput := teatxtsnip.NewTextSnipModel(nil)
+	bodyInput := teatext.NewTextSnipModel(nil)
 	bodyInput.Placeholder = "Enter commit body (optional, wrap at 72 chars)"
 	bodyInput.CharLimit = 0 // No limit on body
 	bodyInput.SetWidth(bodyBoxWidth)
@@ -138,8 +138,8 @@ func NewCommitMessageEditor(logger *slog.Logger, palette GomionPalette, theme te
 	bodyInput = bodyInput.SetLogger(logger)
 
 	// Initialize type dropdown with conventional commit types
-	typeOptions := teadrpdwn.ToOptions(gitutils.ConventionalCommitTypeNames())
-	typeDropdown := teadrpdwn.NewDropdownModel(typeOptions, &teadrpdwn.DropdownModelArgs{FieldRow: 0, FieldCol: 0})
+	typeOptions := teafields.ToOptions(gitutils.ConventionalCommitTypeNames())
+	typeDropdown := teafields.NewDropdownModel(typeOptions, &teafields.DropdownModelArgs{FieldRow: 0, FieldCol: 0})
 
 	return CommitMessageEditor{
 		Keys:         DefaultCommitMessageEditorKeyMap(),
@@ -193,7 +193,7 @@ func (m CommitMessageEditor) Update(msg tea.Msg) (CommitMessageEditor, tea.Cmd) 
 			if m.typeDropdownOpen {
 				// Dropdown is open — delegate all keys to dropdown
 				ddModel, cmd = m.typeDropdown.Update(msg)
-				m.typeDropdown = ddModel.(teadrpdwn.DropdownModel)
+				m.typeDropdown = ddModel.(teafields.DropdownModel)
 				cmds = append(cmds, cmd)
 			} else {
 				// Dropdown is closed — handle type mode keys
@@ -268,7 +268,7 @@ func (m CommitMessageEditor) Update(msg tea.Msg) (CommitMessageEditor, tea.Cmd) 
 			}
 		}
 
-	case teadrpdwn.OptionSelectedMsg:
+	case teafields.OptionSelectedMsg:
 		// Type was selected from dropdown
 		m.selectedType = msg.Text
 		m.typeDropdownOpen = false
@@ -276,7 +276,7 @@ func (m CommitMessageEditor) Update(msg tea.Msg) (CommitMessageEditor, tea.Cmd) 
 		m = m.updateLineStyling()
 		return m, nil
 
-	case teadrpdwn.DropdownCancelledMsg:
+	case teafields.DropdownCancelledMsg:
 		// Dropdown was cancelled — close but stay in type mode
 		m.typeDropdownOpen = false
 		m.typeDropdown, _ = m.typeDropdown.Close()
@@ -632,7 +632,7 @@ func (m CommitMessageEditor) viewEdit() string {
 		// subjectBoxRow is the top border line; dropdown appears at subjectBoxRow+2 (below the mid line)
 		dropdownRow := subjectBoxRow + 2
 		dropdownCol := 2 // 1 for leading space + 1 for left border
-		baseView = teadrpdwn.OverlayDropdown(baseView, ddView, dropdownRow, dropdownCol)
+		baseView = teafields.OverlayDropdown(baseView, ddView, dropdownRow, dropdownCol)
 	}
 
 	return baseView
@@ -1124,8 +1124,8 @@ type CommitMessageSavedMsg struct {
 
 // setCursorPositionMsg is sent after Focus() to ensure cursor is at correct position
 type setCursorPositionMsg struct {
-	titlePos      int
-	bodyRow       int
-	bodyCol       int
-	restoreState  bool // true if restoring saved state, false for fresh edit
+	titlePos     int
+	bodyRow      int
+	bodyCol      int
+	restoreState bool // true if restoring saved state, false for fresh edit
 }

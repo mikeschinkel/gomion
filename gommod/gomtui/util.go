@@ -20,10 +20,9 @@ end:
 	return attr
 }
 
-// clearScreenCmd forces a full terminal repaint. Bubble Tea v2's differential
-// renderer does not fully clear stale content when transitioning between views
-// with different widths. Batch this with any view transition (drill down/up,
-// breadcrumb navigation) to prevent stale border/content artifacts.
+// clearScreenCmd forces a full terminal repaint. Required when transitioning
+// between completely different views (drill down/up, breadcrumb navigation)
+// because the differential renderer cannot correctly diff unrelated layouts.
 func clearScreenCmd() tea.Msg {
 	return tea.ClearScreen()
 }

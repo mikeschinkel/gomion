@@ -18,7 +18,7 @@ type DiffPaneModel struct {
 	rawLines []string // Raw lines for checksum/comparison
 
 	// Gutter state
-	gutterChars  []rune           // '1', '2', 'c', or ' ' per line
+	gutterChars  []rune        // '1', '2', 'c', or ' ' per line
 	gutterColors []color.Color // Color per line
 
 	// Selection state
@@ -250,7 +250,7 @@ done:
 }
 
 // RawLines returns the raw line content without syntax highlighting
-// This is used by teadiffview.SplitDiffModel for horizontal scrolling calculations
+// This is used by teadiff.SplitDiffModel for horizontal scrolling calculations
 func (m DiffPaneModel) RawLines() []string {
 	return m.rawLines
 }

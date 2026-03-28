@@ -7,7 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/mikeschinkel/go-dt"
-	"github.com/mikeschinkel/go-tealeaves/teadiffview"
+	"github.com/mikeschinkel/go-tealeaves/teadiff"
 )
 
 func TestHighlightCode(t *testing.T) {
@@ -154,8 +154,8 @@ func TestDiffPaneModel_SetGutter(t *testing.T) {
 
 	chars := []rune{'1', '2', ' '}
 	colors := []color.Color{
-		teadiffview.CommitGroupColors[0],
-		teadiffview.CommitGroupColors[1],
+		teadiff.CommitGroupColors[0],
+		teadiff.CommitGroupColors[1],
 		lipgloss.Color(""),
 	}
 

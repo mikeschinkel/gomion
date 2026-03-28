@@ -914,7 +914,9 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 		}
 		var err error
 		cmd, err = m.handleDrillDown(msg)
-		// Pushed view may be cached with stale dimensions — re-send current size
+		// Pushed view may be cached with stale dimensions — clear the renderer's
+		// old buffer (the previous view has a completely different layout) and
+		// re-send current size so the cached view gets correct dimensions.
 		cmd = tea.Batch(dismissCmd, cmd, clearScreenCmd, m.cmds.requestScreenDimensionsCmd(m.Width, m.Height))
 
 		if err != nil {
@@ -932,7 +934,7 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 			} else if currentView := m.viewStack.Current(); currentView != nil {
 				m = m.registerViewKeys(currentView)
 			}
-			// Restored view may have stale dimensions — re-send current size
+			// Restored view may have stale dimensions — clear renderer buffer and re-send size.
 			cmd = tea.Batch(cmd, clearScreenCmd, m.cmds.requestScreenDimensionsCmd(m.Width, m.Height))
 		}
 
@@ -954,7 +956,7 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 					m = m.registerViewKeys(currentView)
 				}
 			}
-			// Restored view may have stale dimensions — re-send current size
+			// Restored view may have stale dimensions — clear renderer buffer and re-send size.
 			cmd = tea.Batch(cmd, clearScreenCmd, m.cmds.requestScreenDimensionsCmd(m.Width, m.Height))
 		}
 

@@ -7,7 +7,6 @@ require (
 	charm.land/bubbletea/v2 v2.0.0
 	charm.land/lipgloss/v2 v2.0.0
 	github.com/alecthomas/chroma/v2 v2.23.1
-	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/ansi v0.11.6
 	github.com/google/uuid v1.6.0
 	github.com/jedib0t/go-pretty/v6 v6.7.8
@@ -20,8 +19,8 @@ require (
 	github.com/mikeschinkel/go-dt/dtx v0.3.0
 	github.com/mikeschinkel/go-logutil v0.2.1
 	github.com/mikeschinkel/go-tealeaves/teacrumbs v0.0.0
-	github.com/mikeschinkel/go-tealeaves/teadiffview v0.0.0-00010101000000-000000000000
-	github.com/mikeschinkel/go-tealeaves/teadrpdwn v0.3.0
+	github.com/mikeschinkel/go-tealeaves/teadiff v0.0.0-00010101000000-000000000000
+	github.com/mikeschinkel/go-tealeaves/teafields v0.1.0
 	github.com/mikeschinkel/go-tealeaves/teagrid v0.3.0
 	github.com/mikeschinkel/go-tealeaves/teaguide v0.0.0
 	github.com/mikeschinkel/go-tealeaves/teahelp v0.3.0
@@ -29,7 +28,7 @@ require (
 	github.com/mikeschinkel/go-tealeaves/teanotify v0.3.0
 	github.com/mikeschinkel/go-tealeaves/teastatus v0.3.0
 	github.com/mikeschinkel/go-tealeaves/teatree v0.3.0
-	github.com/mikeschinkel/go-tealeaves/teatxtsnip v0.3.0
+	github.com/mikeschinkel/go-tealeaves/teatext v0.1.0
 	github.com/mikeschinkel/go-tealeaves/teautils v0.3.0
 	golang.design/x/clipboard v0.7.1
 	golang.org/x/exp v0.0.0-20260112195511-716be5621a96
@@ -62,7 +61,7 @@ require (
 
 replace github.com/mikeschinkel/go-diffutils => ../../go-pkgs/go-diffutils
 
-replace github.com/mikeschinkel/go-tealeaves/teadiffview => ../../go-pkgs/go-tealeaves/teadiffview
+replace github.com/mikeschinkel/go-tealeaves/teadiff => ../../go-pkgs/go-tealeaves/teadiff
 
 replace github.com/mikeschinkel/go-dt => ../../go-pkgs/go-dt
 
@@ -84,7 +83,7 @@ replace github.com/mikeschinkel/go-tealeaves/teanotify => ../../go-pkgs/go-teale
 
 replace github.com/mikeschinkel/go-tealeaves/teacrumbs => ../../go-pkgs/go-tealeaves/teacrumbs
 
-replace github.com/mikeschinkel/go-tealeaves/teadrpdwn => ../../go-pkgs/go-tealeaves/teadrpdwn
+replace github.com/mikeschinkel/go-tealeaves/teafields => ../../go-pkgs/go-tealeaves/teafields
 
 replace github.com/mikeschinkel/go-tealeaves/teaguide => ../../go-pkgs/go-tealeaves/teaguide
 
@@ -92,7 +91,7 @@ replace github.com/mikeschinkel/go-tealeaves/teamodal => ../../go-pkgs/go-tealea
 
 replace github.com/mikeschinkel/go-tealeaves/teastatus => ../../go-pkgs/go-tealeaves/teastatus
 
-replace github.com/mikeschinkel/go-tealeaves/teatxtsnip => ../../go-pkgs/go-tealeaves/teatxtsnip
+replace github.com/mikeschinkel/go-tealeaves/teatext => ../../go-pkgs/go-tealeaves/teatext
 
 replace github.com/mikeschinkel/go-tealeaves/teatree => ../../go-pkgs/go-tealeaves/teatree
 

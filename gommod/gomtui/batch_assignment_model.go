@@ -14,7 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-tealeaves/teacrumbs"
-	"github.com/mikeschinkel/go-tealeaves/teadiffview"
+	"github.com/mikeschinkel/go-tealeaves/teadiff"
 	"github.com/mikeschinkel/go-tealeaves/teaguide"
 	"github.com/mikeschinkel/go-tealeaves/teamodal"
 	"github.com/mikeschinkel/go-tealeaves/teastatus"
@@ -167,8 +167,8 @@ type BatchAssignmentModel struct {
 
 	// Child models
 	treePane            BatchAssignmentTreeModel
-	splitPane           teadiffview.SplitDiffModel // Replaces committedPane and currentPane
-	contextPane         ContextInfoPaneModel       // Context info for non-file nodes
+	splitPane           teadiff.SplitDiffModel // Replaces committedPane and currentPane
+	contextPane         ContextInfoPaneModel   // Context info for non-file nodes
 	batchSelector       teamodal.ListModel[BatchListItem]
 	recommendationModal RecommendationModel  // AI recommendation dialog
 	exitConfirmModal    teamodal.ChoiceModel // Exit confirmation when divergent assignments exist
@@ -234,13 +234,13 @@ type BatchAssignmentModelArgs struct {
 	Repo        *gitutils.Repo
 	ModulePath  dt.RelDirPath
 	Review      *gompkg.CommitReview
-	CommitFiles []dt.RelFilepath       // All commit-intent files (may include unassigned)
+	CommitFiles []dt.RelFilepath // All commit-intent files (may include unassigned)
 	Palette     GomionPalette
 	Theme       teautils.Theme
 	Width       int
 	Height      int
-	IsVerified  bool                   // True if verification passed before entering
-	KeyRegistry *teautils.KeyRegistry  // Shared key registry for guide data derivation
+	IsVerified  bool                  // True if verification passed before entering
+	KeyRegistry *teautils.KeyRegistry // Shared key registry for guide data derivation
 }
 
 // Ensure BatchAssignmentModel implements StackViewer and GuideDataProvider
@@ -300,7 +300,7 @@ func NewBatchAssignmentModel(args BatchAssignmentModelArgs) (m BatchAssignmentMo
 	m = m.calculateLayout()
 
 	// Initialize split diff pane with calculated dimensions
-	m.splitPane = teadiffview.NewSplitDiffModel(&teadiffview.SplitDiffModelArgs{Width: m.splitContentWidth, Height: m.calculatePaneInnerHeight(), Logger: m.Logger, HighlightFunc: func(text, language string) string { result, _ := HighlightCode(text, language); return result }})
+	m.splitPane = teadiff.NewSplitDiffModel(&teadiff.SplitDiffModelArgs{Width: m.splitContentWidth, Height: m.calculatePaneInnerHeight(), Logger: m.Logger, HighlightFunc: func(text, language string) string { result, _ := HighlightCode(text, language); return result }})
 
 	// Initialize context info pane with full width (spans both sides of what would be split pane)
 	// Width = leftLineNumWidth + splitContentWidth + separator(1) + rightLineNumWidth + splitContentWidth
@@ -1754,7 +1754,7 @@ func (m BatchAssignmentModel) assignLinesToGroup(groupID int) (BatchAssignmentMo
 	var end int
 	var blockInfo *gompkg.FileBlockInfo
 	var rowIdx int
-	var row teadiffview.SplitPaneRow
+	var row teadiff.SplitPaneRow
 	var block *gompkg.ChangeBlockInfo
 	var exists bool
 	var forked bool
@@ -1830,7 +1830,7 @@ func (m BatchAssignmentModel) assignLinesToGroup(groupID int) (BatchAssignmentMo
 // Returns the updated model and a command to trigger debounced save.
 func (m BatchAssignmentModel) assignBlockToGroup(groupID int) (BatchAssignmentModel, tea.Cmd) {
 	var blockInfo *gompkg.FileBlockInfo
-	var row teadiffview.SplitPaneRow
+	var row teadiff.SplitPaneRow
 	var block *gompkg.ChangeBlockInfo
 	var batch *gompkg.CommitBatch
 	var exists bool
@@ -2643,7 +2643,7 @@ func (m BatchAssignmentModel) updateGutterFromBlocks(blockInfo *gompkg.FileBlock
 	var rowCount int
 	var gutterChars []rune
 	var gutterColors []color.Color
-	var row teadiffview.SplitPaneRow
+	var row teadiff.SplitPaneRow
 	var block *gompkg.ChangeBlockInfo
 	var rowIdx int
 	var groupID int
@@ -2688,7 +2688,7 @@ func (m BatchAssignmentModel) updateGutterFromBlocks(blockInfo *gompkg.FileBlock
 
 		// Mark this row with the group indicator
 		gutterChars[rowIdx] = rune('0' + groupID)
-		gutterColors[rowIdx] = teadiffview.CommitGroupColors[(groupID-1)%len(teadiffview.CommitGroupColors)]
+		gutterColors[rowIdx] = teadiff.CommitGroupColors[(groupID-1)%len(teadiff.CommitGroupColors)]
 	}
 
 	m.splitPane = m.splitPane.SetGutter(gutterChars, gutterColors)

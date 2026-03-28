@@ -178,7 +178,7 @@ type LineRange struct {
 }
 
 // ToDiffContent converts FileChanges to diffutils.DiffContent for use with
-// teadiffview.SplitDiffModel and other go-diffutils consumers.
+// teadiff.SplitDiffModel and other go-diffutils consumers.
 func (fc *FileChanges) ToDiffContent() *diffutils.DiffContent {
 	if fc == nil {
 		return nil
