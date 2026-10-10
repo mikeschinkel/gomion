@@ -1,0 +1,1 @@
+It currently checks args.Writer == nil instead of err != nil, so a real error is ignored.
