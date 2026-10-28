@@ -1,0 +1,12 @@
+{
+  "name": "gomion",
+  "label": "Gomion",
+  "description": "CLI and TUI for managing Go dependencies",
+  "language": "go",
+  "status": "active",
+  "dependencies": [],
+  "documents": {
+    "rules": []
+  },
+  "identity": "635dd1484faf70e65e98ff2b336f2e72368b5acc"
+}
