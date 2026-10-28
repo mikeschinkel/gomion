@@ -1,0 +1,127 @@
+<% .Header %>
+name: Test
+
+on:
+  push:
+    branches: [ main, dev ]
+  pull_request:
+    branches: [ main, dev ]
+
+env:
+  GO_VERSION: '<% .GoVersion %>'
+  # Build against each go.mod's requires, never a local go.work, so an
+  # unpublished dependency fails here
+  GOWORK: 'off'
+
+jobs:
+  # Every library, executable and test module, each in its own job
+  test:
+    name: Test (${{ matrix.dir }})
+    runs-on: <% .RunsOn %>
+
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [ <% quoteList .TestDirs %> ]
+
+    steps:
+      - name: Checkout code
+        uses: <% .Actions.Checkout %>
+
+      - name: Set up Go
+        uses: <% .Actions.SetupGo %>
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Cache Go modules
+        uses: <% .Actions.Cache %>
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+
+      - name: Run tests
+        working-directory: ${{ matrix.dir }}
+        run: go test -v -race ./...
+<%- if .ExampleDirs %>
+
+  # Examples must keep compiling against the modules they show
+  examples:
+    name: Build Examples
+    runs-on: <% .RunsOn %>
+
+    steps:
+      - name: Checkout code
+        uses: <% .Actions.Checkout %>
+
+      - name: Set up Go
+        uses: <% .Actions.SetupGo %>
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Build every example module
+        run: |
+          for dir in <% spaceList .ExampleDirs %>; do
+            echo "Building $dir..."
+            (cd "$dir" && go build ./...)
+          done
+<%- end %>
+
+  # Every go.mod must be tidy as committed; CI checks, it does not tidy for you
+  tidy:
+    name: go.mod Tidy
+    runs-on: <% .RunsOn %>
+
+    steps:
+      - name: Checkout code
+        uses: <% .Actions.Checkout %>
+
+      - name: Set up Go
+        uses: <% .Actions.SetupGo %>
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Check every module is tidy
+        run: |
+          status=0
+          for dir in <% spaceList .TidyDirs %>; do
+            echo "Checking $dir..."
+            if ! (cd "$dir" && go mod tidy -diff); then
+              echo "::error file=$dir/go.mod::$dir is not tidy; run 'go mod tidy' there"
+              status=1
+            fi
+          done
+          exit $status
+
+  # Lint and static analysis, in every library and executable module
+  lint:
+    name: Lint (${{ matrix.dir }})
+    runs-on: <% .RunsOn %>
+
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [ <% quoteList .LintDirs %> ]
+
+    steps:
+      - name: Checkout code
+        uses: <% .Actions.Checkout %>
+
+      - name: Set up Go
+        uses: <% .Actions.SetupGo %>
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: golangci-lint
+        uses: <% .Actions.GolangciLint %>
+        with:
+          version: latest
+          working-directory: ${{ matrix.dir }}
+          args: --timeout=5m

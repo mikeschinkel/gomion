@@ -1,0 +1,38 @@
+# Verification suite for E-2454: `gomion repo setup` and `gomion repo
+# workflows` generate every go-pkgs repo's CI and Release workflows and raise
+# its go directives to Go 1.27.
+#
+# DO NOT EDIT unless you ARE E-2454.
+#
+# Both checks run `go test -vet=off`: under Go 1.27, vet refuses gompkg's
+# existing json/v2 use because gomion's own go.mod still says go 1.25, and
+# changing that is outside this task.
+
+schema = 1
+task   = "E-2454"
+
+# The unit tests, against fixture repos: module classification, golden renders
+# of both workflows for a root-only repo, a root with nested modules and a repo
+# with no root, --check writing nothing, the Go 1.27 raise and the refusal of
+# a go.mod with uncommitted changes.
+[[check]]
+runner  = "gotest"
+command = "cd gommod && go test -json -vet=off -run '^(TestLoadRepoLayout_.*|TestRenderWorkflows_.*|TestWorkflowsStep_.*|TestGoMinimumStep_.*)$' ./gompkg/"
+
+# A dry run on the real repos, which are only read: clone each of the 14
+# go-pkgs repos side by side, run `gomion repo setup` on each clone, require a
+# clean --check afterwards, and require every generated workflow to pass
+# actionlint (with actionlint.yaml, beside this file, naming ubuntu-26.04).
+# go-tealeaves runs only the workflows step: its committed go.mod files cannot
+# be tidied until go-tealeaves E-2468 lands.
+[[check]]
+runner  = "gotest"
+command = """
+GOPKGS="$(cd "$(git rev-parse --git-common-dir)/../.." && pwd)/go-pkgs"
+cd gommod && \
+GOMION_DRYRUN_GOPKGS="$GOPKGS" \
+GOMION_DRYRUN_REPOS="go-cfgstore go-cliutil go-diffutils go-doterr go-dt go-fsfix go-jsontest go-jsonxtractr go-logutil go-pathvars go-rfc9457 go-sqlparams go-testutil go-tealeaves" \
+GOMION_DRYRUN_WORKFLOWS_ONLY="go-tealeaves" \
+GOMION_DRYRUN_ACTIONLINT="$ENDLESS_VERIFY_DIR/actionlint.yaml" \
+go test -json -vet=off -timeout 30m -run '^TestRepoSetup_DryRunGoPkgs$' ./gompkg/
+"""
