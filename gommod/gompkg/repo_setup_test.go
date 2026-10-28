@@ -386,7 +386,7 @@ func TestGoMinimumStep_RefusesDirtyGoMod(t *testing.T) {
 // Repos also named in GOMION_DRYRUN_WORKFLOWS_ONLY run only the workflows
 // step, for a repo whose committed go.mod files cannot be tidied yet. When
 // GOMION_DRYRUN_ACTIONLINT names an actionlint config, every generated
-// workflow must pass actionlint. Skipped unless the first two are set.
+// workflow must pass actionlint, shellcheck included. Skipped unless the first two are set.
 func TestRepoSetup_DryRunGoPkgs(t *testing.T) {
 	src := os.Getenv("GOMION_DRYRUN_GOPKGS")
 	repos := strings.Fields(os.Getenv("GOMION_DRYRUN_REPOS"))
@@ -435,6 +435,11 @@ func TestRepoSetup_DryRunGoPkgs(t *testing.T) {
 		return
 	}
 	t.Run("actionlint", func(t *testing.T) {
+		// actionlint lints the shell in run: blocks only when shellcheck is
+		// on PATH, and silently skips it otherwise
+		if _, err := exec.LookPath("shellcheck"); err != nil {
+			t.Fatal("shellcheck is not on PATH, so actionlint would skip the run: blocks")
+		}
 		args := append([]string{"run", "github.com/rhysd/actionlint/cmd/actionlint@v1.7.12",
 			"-config-file", actionlintConfig}, generated...)
 		cmd := exec.Command("go", args...)

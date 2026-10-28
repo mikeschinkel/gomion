@@ -92,13 +92,15 @@ jobs:
               EXAMPLES=""
               ;;
           esac
-          echo "dir=${DIR}" >> $GITHUB_OUTPUT
-          echo "tag=${TAG}" >> $GITHUB_OUTPUT
-          echo "modpath=${MODPATH}" >> $GITHUB_OUTPUT
-          echo "tests=${TESTS}" >> $GITHUB_OUTPUT
-          echo "examples=${EXAMPLES}" >> $GITHUB_OUTPUT
-          # Drop the host and owner: go-dt v0.1.1, go-dt/dtx v0.1.1
-          echo "title=${MODPATH#*/*/} ${VERSION}" >> $GITHUB_OUTPUT
+          {
+            echo "dir=${DIR}"
+            echo "tag=${TAG}"
+            echo "modpath=${MODPATH}"
+            echo "tests=${TESTS}"
+            echo "examples=${EXAMPLES}"
+            # Drop the host and owner: go-dt v0.1.1, go-dt/dtx v0.1.1
+            echo "title=${MODPATH#*/*/} ${VERSION}"
+          } >> "$GITHUB_OUTPUT"
           echo "Releasing ${MODPATH} as tag ${TAG}"
 
       - name: Check go.mod is publishable
@@ -144,7 +146,7 @@ jobs:
           else
             PREV_TAG=$(git tag -l "$MODULE/v*" --sort=-v:refname | head -n 1)
           fi
-          echo "prev_tag=${PREV_TAG}" >> $GITHUB_OUTPUT
+          echo "prev_tag=${PREV_TAG}" >> "$GITHUB_OUTPUT"
           echo "Previous tag: ${PREV_TAG:-none (first release)}"
 
   # Re-run the chosen module's tests to ensure the current commit is good
@@ -257,33 +259,35 @@ jobs:
 
           REPO_URL="https://github.com/${{ github.repository }}"
 
-          echo "notes<<EOF" >> $GITHUB_OUTPUT
-          echo "## ${HEADING}" >> $GITHUB_OUTPUT
-          echo "" >> $GITHUB_OUTPUT
+          {
+            echo "notes<<EOF"
+            echo "## ${HEADING}"
+            echo ""
 
-          # Add user-provided description if present
-          if [ -n "$DESCRIPTION" ]; then
-            echo "$DESCRIPTION" >> $GITHUB_OUTPUT
-            echo "" >> $GITHUB_OUTPUT
-          fi
+            # Add user-provided description if present
+            if [ -n "$DESCRIPTION" ]; then
+              echo "$DESCRIPTION"
+              echo ""
+            fi
 
-          echo "### Commits" >> $GITHUB_OUTPUT
-          echo "" >> $GITHUB_OUTPUT
-          if [ -z "$PREV_TAG" ]; then
-            # First release - show all commits from beginning
-            git log --pretty=format:"- [**%h**](${REPO_URL}/commit/%H) - %s (%an, %ar)%n" "${PATHS[@]}" >> $GITHUB_OUTPUT
-            echo "" >> $GITHUB_OUTPUT
-            echo "" >> $GITHUB_OUTPUT
-            echo "See [README.md](README.md) for documentation and usage." >> $GITHUB_OUTPUT
-          else
-            # Subsequent releases - show commits since last tag
-            git log "${PREV_TAG}..HEAD" --pretty=format:"- [**%h**](${REPO_URL}/commit/%H) - %s (%an, %ar)%n" "${PATHS[@]}" >> $GITHUB_OUTPUT
-            echo "" >> $GITHUB_OUTPUT
-            echo "" >> $GITHUB_OUTPUT
-            echo "**Full Changelog**: ${REPO_URL}/compare/${PREV_TAG}...${TAG}" >> $GITHUB_OUTPUT
-          fi
+            echo "### Commits"
+            echo ""
+            if [ -z "$PREV_TAG" ]; then
+              # First release - show all commits from beginning
+              git log --pretty=format:"- [**%h**](${REPO_URL}/commit/%H) - %s (%an, %ar)%n" "${PATHS[@]}"
+              echo ""
+              echo ""
+              echo "See [README.md](README.md) for documentation and usage."
+            else
+              # Subsequent releases - show commits since last tag
+              git log "${PREV_TAG}..HEAD" --pretty=format:"- [**%h**](${REPO_URL}/commit/%H) - %s (%an, %ar)%n" "${PATHS[@]}"
+              echo ""
+              echo ""
+              echo "**Full Changelog**: ${REPO_URL}/compare/${PREV_TAG}...${TAG}"
+            fi
 
-          echo "EOF" >> $GITHUB_OUTPUT
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3

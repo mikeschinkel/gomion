@@ -22,7 +22,8 @@ command = "cd gommod && go test -json -vet=off -run '^(TestLoadRepoLayout_.*|Tes
 # A dry run on the real repos, which are only read: clone each of the 14
 # go-pkgs repos side by side, run `gomion repo setup` on each clone, require a
 # clean --check afterwards, and require every generated workflow to pass
-# actionlint (with actionlint.yaml, beside this file, naming ubuntu-26.04).
+# actionlint, shellcheck included (with actionlint.yaml, beside this file,
+# naming ubuntu-26.04). shellcheck must be on PATH (brew install shellcheck).
 # go-tealeaves runs only the workflows step: its committed go.mod files cannot
 # be tidied until go-tealeaves E-2468 lands.
 [[check]]
