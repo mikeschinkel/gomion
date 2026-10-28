@@ -76,3 +76,8 @@ statement = "Does not edit, commit or push any go-pkgs repo; only the projects' 
 id = "P26"
 kind = "exclusion"
 statement = "Does not change gomion's own go directive, or the ModuleKind classification the commit flow uses"
+
+[[item]]
+id = "P27"
+kind = "deliverable"
+statement = "gomion's .gitignore ignores Endless's per-worktree .endless/worktree.json and .endless/worktree.lock, so endless task verify can run in a gomion worktree"
