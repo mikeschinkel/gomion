@@ -6,3 +6,79 @@
 id = "P1"
 kind = "deliverable"
 statement = "E-2454's plan and items are replaced by a plan written with Mike and approved by him before any workflow changes"
+
+[[item]]
+id = "P2"
+kind = "deliverable"
+statement = "gomion repo setup [--check] [dir…] runs every repo setup step, and gomion repo workflows [--check] [dir…] runs only the workflows step; both are thin commands over one gompkg RepoSetup API"
+verify = "verify.toml: gotest gompkg; go build"
+
+[[item]]
+id = "P3"
+kind = "deliverable"
+statement = "--check writes nothing and exits non-zero, listing each file or module that would change"
+verify = "verify.toml: gotest gompkg"
+
+[[item]]
+id = "P4"
+kind = "deliverable"
+statement = "The Go minimum step raises every go.mod below go 1.27 to go 1.27 and tidies it with GOWORK=off, and refuses a module whose go.mod or go.sum has uncommitted changes"
+verify = "verify.toml: gotest gompkg"
+
+[[item]]
+id = "P5"
+kind = "deliverable"
+statement = "Generated test.yml and release.yml are derived from the repo's go.mod files (root, releasable incl. cmd/*, test, example) with no per-repo knobs, and carry a do-not-edit header"
+verify = "verify.toml: golden-file gotest"
+
+[[item]]
+id = "P6"
+kind = "deliverable"
+statement = "Generated release.yml keeps go-dt's model: module choice, vX.Y.Z / <dir>/vX.Y.Z tags, refusal of a wrong module path, a replace directive or an existing tag, GOWORK=off tests, per-module previous tags and notes, and root notes excluding nested modules and .endless"
+verify = "verify.toml: golden-file gotest"
+
+[[item]]
+id = "P7"
+kind = "deliverable"
+statement = "Generated release.yml sets make_latest true for root (or for every module in a repo without a root module) and false for nested modules"
+verify = "verify.toml: golden-file gotest"
+
+[[item]]
+id = "P8"
+kind = "deliverable"
+statement = "Generated workflows pin Go 1.27, ubuntu-26.04 and Node-24 action versions, disable setup-go's cache, and set no GOEXPERIMENT"
+verify = "verify.toml: scan of all 14 repos' workflows"
+
+[[item]]
+id = "P9"
+kind = "deliverable"
+statement = "All 14 repos (go-cfgstore, go-cliutil, go-diffutils, go-doterr, go-dt, go-fsfix, go-jsontest, go-jsonxtractr, go-logutil, go-pathvars, go-rfc9457, go-sqlparams, go-testutil, go-tealeaves) carry the generated workflows, committed locally on main and not pushed"
+verify = "verify.toml: gomion repo workflows --check on each repo; actionlint"
+
+[[item]]
+id = "P10"
+kind = "deliverable"
+statement = "The 10 repos without in-flight go.mod changes have every module at go 1.27, committed locally on main"
+verify = "verify.toml: gomion repo setup --check on those 10"
+
+[[item]]
+id = "P11"
+kind = "deliverable"
+statement = "go-tealeaves' deploy-docs.yml uses Node-24 action versions and ubuntu-26.04"
+verify = "verify.toml: scan"
+
+[[item]]
+id = "P12"
+kind = "exclusion"
+statement = "Does not push any go-pkgs repo, and does not touch the go.mod or go.sum files of go-cfgstore, go-doterr, go-logutil or go-testutil (their own tasks raise them to 1.27)"
+
+[[item]]
+id = "P13"
+kind = "exclusion"
+statement = "Does not change gomion's own go directive, or the ModuleKind classification the commit flow uses"
+
+[[item]]
+id = "P14"
+kind = "deliverable"
+statement = "After Mike pushes, each repo's first Test run, and each first Release run, shows zero Actions warnings and notices"
+post_land = true
