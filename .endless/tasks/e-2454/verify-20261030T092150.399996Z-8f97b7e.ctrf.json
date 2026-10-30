@@ -1,0 +1,237 @@
+{
+  "reportFormat": "CTRF",
+  "specVersion": "0.2.0",
+  "results": {
+    "tool": {
+      "name": "endless"
+    },
+    "summary": {
+      "tests": 27,
+      "passed": 27,
+      "failed": 0,
+      "skipped": 0,
+      "pending": 0,
+      "other": 0,
+      "start": 1793352110244,
+      "stop": 1793352110397
+    },
+    "tests": [
+      {
+        "name": "TestLoadRepoLayout_ClassifiesModules",
+        "status": "passed",
+        "duration": 50,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestLoadRepoLayout_NoRootDerivesRepoModulePath",
+        "status": "passed",
+        "duration": 30,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRenderWorkflows_Golden/root_and_nested",
+        "status": "passed",
+        "duration": 40,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRenderWorkflows_Golden/root_only",
+        "status": "passed",
+        "duration": 30,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRenderWorkflows_Golden/no_root",
+        "status": "passed",
+        "duration": 40,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRenderWorkflows_Golden",
+        "status": "passed",
+        "duration": 110,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRenderWorkflows_Contents",
+        "status": "passed",
+        "duration": 50,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRenderWorkflows_NoRootMarksEveryReleaseLatest",
+        "status": "passed",
+        "duration": 30,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestWorkflowsStep_CheckThenWrite",
+        "status": "passed",
+        "duration": 60,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestGoMinimumStep_RaisesAndTidies",
+        "status": "passed",
+        "duration": 60,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestGoMinimumStep_RefusesDirtyGoMod",
+        "status": "passed",
+        "duration": 40,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/go-cfgstore",
+        "status": "passed",
+        "duration": 230,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/go-cliutil",
+        "status": "passed",
+        "duration": 150,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/go-diffutils",
+        "status": "passed",
+        "duration": 130,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/go-doterr",
+        "status": "passed",
+        "duration": 220,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/go-dt",
+        "status": "passed",
+        "duration": 30,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/go-fsfix",
+        "status": "passed",
+        "duration": 150,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/go-jsontest",
+        "status": "passed",
+        "duration": 140,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/go-jsonxtractr",
+        "status": "passed",
+        "duration": 40,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/go-logutil",
+        "status": "passed",
+        "duration": 120,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/go-pathvars",
+        "status": "passed",
+        "duration": 100,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/go-rfc9457",
+        "status": "passed",
+        "duration": 130,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/go-sqlparams",
+        "status": "passed",
+        "duration": 210,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/go-testutil",
+        "status": "passed",
+        "duration": 140,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/go-tealeaves",
+        "status": "passed",
+        "duration": 20,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs/actionlint",
+        "status": "passed",
+        "duration": 1580,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      },
+      {
+        "name": "TestRepoSetup_DryRunGoPkgs",
+        "status": "passed",
+        "duration": 10570,
+        "suite": [
+          "github.com/mikeschinkel/gomion/gommod/gompkg"
+        ]
+      }
+    ]
+  }
+}
