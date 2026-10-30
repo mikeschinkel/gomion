@@ -1,11 +1,15 @@
 <% .Header %>
 name: Test
 
+# A push or pull request that changes only Endless's own files under .endless/
+# skips CI, which never reads them
 on:
   push:
     branches: [ main, dev ]
+    paths-ignore: [ '.endless/**' ]
   pull_request:
     branches: [ main, dev ]
+    paths-ignore: [ '.endless/**' ]
 
 env:
   GO_VERSION: '<% .GoVersion %>'
