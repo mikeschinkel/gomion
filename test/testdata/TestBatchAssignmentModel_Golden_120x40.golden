@@ -1,0 +1,38 @@
+Assign to Commits:╭───────────────────────────────────────────────────────────────────────────────────────────────╮
+└─▼ Not Assigned│ Not Assigned                                                                                  │
+  └─▼ 001│                                                                                               │
+    ├── go.mod│ There are 3 files not yet assigned to any commit                                              │
+    ├── main.go│                                                                                               │
+    └─▶ pkg│ How to assign:                                                                                │
+                  │ ───────────────────────────────────                                                           │
+                  │ • Navigate to a file and press Tab to focus                                                   │
+                  │   the diff pane                                                                               │
+                  │ • Use 1-8 keys to assign lines to groups                                                      │
+                  │ • Use Alt+1-8 to assign entire blocks                                                         │
+                  │ • Press a to get AI recommendations                                                           │
+                  │                                                                                               │
+                  │ Unassigned Files:                                                                             │
+                  │ ───────────────────────────────────                                                           │
+                  │ • go.mod  +4 lines                                                                            │
+                  │    [+] lines 1-4                                                                              │
+                  │ • main.go  +4 lines                                                                           │
+                  │    [+] lines 1-4                                                                              │
+                  │ • util.go  +4 lines                                                                           │
+                  │    [+] lines 1-4                                                                              │
+                  │                                                                                               │
+                  │                                                                                               │
+                  │                                                                                               │
+                  │                                                                                               │
+                  │                                                                                               │
+                  │                                                                                               │
+                  │                                                                                               │
+                  │                                                                                               │
+                  │                                                                                               │
+                  │                                                                                               │
+                  │                                                                                               │
+                  │                                                                                               │
+                  │                                                                                               │
+                  │                                                                                               │
+                  │                                                                                               │
+                  │                                                                                               │
+     [UNVERIFIED] ╰───────────────────────────────────────────────────────────────────────────────────────────────╯

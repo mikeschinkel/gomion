@@ -1,4 +1,4 @@
-package gomtui
+package test_test
 
 import (
 	"context"

@@ -23,6 +23,8 @@ help:
 	@echo "  make clean        - Clean build artifacts"
 	@echo "  make ci           - Run all CI checks (fmt, vet, lint, test-all)"
 	@echo "  make ensure-valid - Run quality checks (tidy, test, lint, vet)"
+	@echo "  make test-e2e     - Run E2E tests (requires build)"
+	@echo "  make test-update  - Regenerate golden files"
 	@echo "  make checkpoint   - Create checkpoint branch and reset main (saves work)"
 	@echo "                      Use TAG=name to add suffix: checkpoint-<timestamp>-<tag>"
 	@echo "  make backup-cache     - Backup Go build cache (for testing version mismatch)"
@@ -48,6 +50,16 @@ test:
 	@cd gommod && $(GO) test -v ./... || exit 1
 	@echo "Running tests in test module..."
 	@cd test && $(GO) test -v ./... || exit 1
+
+# Run E2E tests (slow, builds binary)
+test-e2e:
+	@echo "Running E2E tests..."
+	@cd test && $(GO) test -v -tags e2e -run TestGomionBinary ./... || exit 1
+
+# Regenerate golden files
+test-update:
+	@echo "Updating golden files in test..."
+	@cd test && $(GO) test -update ./... || exit 1
 
 # Run all tests with coverage and race detection
 test-all:
