@@ -117,14 +117,15 @@ ci: fmt vet lint test-all
 # Create checkpoint branch with current changes
 # Usage: make checkpoint [TAG=name]
 checkpoint:
-	@git add .
-	@git commit -m "checkpoint"   > /dev/null 2>&1
-	@TIMESTAMP=$$(date +%Y-%m-%d_%H.%M.%S); \
+	@CURRENT_BRANCH=$$(git branch --show-current); \
+		git add . ; \
+		git commit -m "checkpoint" > /dev/null 2>&1; \
+		TIMESTAMP=$$(date +%Y-%m-%d_%H.%M.%S); \
 		BRANCH="checkpoint-$$TIMESTAMP"; \
 		if [ -n "$(TAG)" ]; then BRANCH="$$BRANCH-$(TAG)"; fi; \
-		git switch -c $$BRANCH 2>&1 | sed 's/Switched to a //'
-	@git switch main  > /dev/null 2>&1
-	@git reset --soft HEAD^ > /dev/null
+		git switch -c $$BRANCH 2>&1 | sed 's/Switched to a //'; \
+		git switch $$CURRENT_BRANCH > /dev/null 2>&1; \
+		git reset --soft HEAD^ > /dev/null
 
 # Backup Go build cache (for reproducing version mismatch issues)
 backup-cache:
