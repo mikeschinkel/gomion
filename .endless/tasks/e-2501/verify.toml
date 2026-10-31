@@ -1,0 +1,60 @@
+# Verification suite for E-2501: land the kept parts of main's parked
+# working tree (wip/e-2501) and drop the rest.
+#
+# DO NOT EDIT unless you ARE E-2501.
+#
+# The go tests run through gotest.sh, beside this file, rather than a
+# gotest runner: from a worktree, plain `go test` picks up main's go.work.
+# gotest.sh explains.
+
+schema = 1
+task   = "E-2501"
+
+# gomtui on tealayout: the package builds against local go-tealeaves (it
+# did not on main) and its unit tests pass.
+[[check]]
+name = "gomtui unit tests"
+sh   = "\"$ENDLESS_VERIFY_DIR/gotest.sh\" gommod ./gomtui/"
+
+# The TUI suite in test/: golden renders at 80x24 and 120x40, teatest flows,
+# and the commit-target status test moved from gomtui. The e2e tests sit
+# behind the e2e tag and are not run: they build the gomion binary, which
+# go-cliutil's RegisterCommand change breaks on main too.
+[[check]]
+name = "test module: golden and teatest suites"
+sh   = "\"$ENDLESS_VERIFY_DIR/gotest.sh\" test ./..."
+
+[[check]]
+name = "make test-update regenerates goldens only in test/"
+sh   = "make -n test-update"
+contains     = "go test -update ./..."
+not_contains = "cd gommod"
+
+# make checkpoint, run on a branch other than main, ends back on that branch
+# with the change still staged and a checkpoint-* branch holding it.
+[[check]]
+name = "make checkpoint returns to the branch it started on"
+sh   = """
+set -e
+mk="$PWD/Makefile"; d="$(mktemp -d)"; cd "$d"
+git init -q -b main . && git config user.email t@t && git config user.name t
+git commit -q --allow-empty -m init && git switch -q -c feature
+echo x > f.txt
+make -s -f "$mk" checkpoint TAG=t >/dev/null
+echo "branch=$(git branch --show-current)"
+echo "staged=$(git diff --cached --name-only)"
+echo "checkpoint=$(git branch --list 'checkpoint-*-t' | wc -l | tr -d ' ')"
+"""
+equals = "branch=feature\nstaged=f.txt\ncheckpoint=1"
+
+[[check]]
+name = "debug leftovers are not committed"
+sh   = "git ls-files recording.json tui-trace.log temp/"
+equals = ""
+
+# The run.go fix is left to the task that owns it, and PLAN.md to the task
+# converting the planning documents.
+[[check]]
+name = "run.go and PLAN.md are unchanged from main"
+sh   = "git diff --name-only main -- gommod/run.go PLAN.md"
+equals = ""
