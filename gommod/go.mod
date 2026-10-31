@@ -4,31 +4,34 @@ go 1.25.7
 
 require (
 	charm.land/bubbles/v2 v2.0.0
-	charm.land/bubbletea/v2 v2.0.0
+	charm.land/bubbletea/v2 v2.0.2
 	charm.land/lipgloss/v2 v2.0.0
 	github.com/alecthomas/chroma/v2 v2.23.1
 	github.com/charmbracelet/x/ansi v0.11.6
 	github.com/google/uuid v1.6.0
 	github.com/jedib0t/go-pretty/v6 v6.7.8
-	github.com/lucasb-eyer/go-colorful v1.3.0
+	github.com/lucasb-eyer/go-colorful v1.4.0
 	github.com/mikeschinkel/go-cfgstore v0.4.1
 	github.com/mikeschinkel/go-cliutil v0.3.0
 	github.com/mikeschinkel/go-diffutils v0.0.0
-	github.com/mikeschinkel/go-dt v0.5.0
+	github.com/mikeschinkel/go-dt v0.7.0
 	github.com/mikeschinkel/go-dt/appinfo v0.2.1
 	github.com/mikeschinkel/go-dt/dtx v0.3.0
 	github.com/mikeschinkel/go-logutil v0.2.1
+	github.com/mikeschinkel/go-tealeaves/teacolor v0.0.0
 	github.com/mikeschinkel/go-tealeaves/teacrumbs v0.0.0
 	github.com/mikeschinkel/go-tealeaves/teadiff v0.0.0-00010101000000-000000000000
 	github.com/mikeschinkel/go-tealeaves/teafields v0.1.0
 	github.com/mikeschinkel/go-tealeaves/teagrid v0.3.0
 	github.com/mikeschinkel/go-tealeaves/teaguide v0.0.0
 	github.com/mikeschinkel/go-tealeaves/teahelp v0.3.0
+	github.com/mikeschinkel/go-tealeaves/tealayout v0.1.0
 	github.com/mikeschinkel/go-tealeaves/teamodal v0.3.0
 	github.com/mikeschinkel/go-tealeaves/teanotify v0.3.0
+	github.com/mikeschinkel/go-tealeaves/teapane v0.0.0-00010101000000-000000000000
 	github.com/mikeschinkel/go-tealeaves/teastatus v0.3.0
-	github.com/mikeschinkel/go-tealeaves/teatree v0.3.0
 	github.com/mikeschinkel/go-tealeaves/teatext v0.1.0
+	github.com/mikeschinkel/go-tealeaves/teatree v0.3.0
 	github.com/mikeschinkel/go-tealeaves/teautils v0.3.0
 	golang.design/x/clipboard v0.7.1
 	golang.org/x/exp v0.0.0-20260112195511-716be5621a96
@@ -39,6 +42,7 @@ require (
 
 require (
 	github.com/atotto/clipboard v0.1.4 // indirect
+	github.com/charmbracelet/colorprofile v0.4.3 // indirect
 	github.com/charmbracelet/ultraviolet v0.0.0-20260223171050-89c142e4aa73 // indirect
 	github.com/charmbracelet/x/term v0.2.2 // indirect
 	github.com/charmbracelet/x/termios v0.1.1 // indirect
@@ -47,7 +51,7 @@ require (
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/dlclark/regexp2 v1.11.5 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
-	github.com/mattn/go-runewidth v0.0.20 // indirect
+	github.com/mattn/go-runewidth v0.0.22 // indirect
 	github.com/muesli/cancelreader v0.2.2 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
@@ -94,6 +98,12 @@ replace github.com/mikeschinkel/go-tealeaves/teastatus => ../../go-pkgs/go-teale
 replace github.com/mikeschinkel/go-tealeaves/teatext => ../../go-pkgs/go-tealeaves/teatext
 
 replace github.com/mikeschinkel/go-tealeaves/teatree => ../../go-pkgs/go-tealeaves/teatree
+
+replace github.com/mikeschinkel/go-tealeaves/teacolor => ../../go-pkgs/go-tealeaves/teacolor
+
+replace github.com/mikeschinkel/go-tealeaves/tealayout => ../../go-pkgs/go-tealeaves/tealayout
+
+replace github.com/mikeschinkel/go-tealeaves/teapane => ../../go-pkgs/go-tealeaves/teapane
 
 replace github.com/mikeschinkel/go-tealeaves/teautils => ../../go-pkgs/go-tealeaves/teautils
 

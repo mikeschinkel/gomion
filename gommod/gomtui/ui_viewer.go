@@ -4,10 +4,9 @@ import (
 	"context"
 	"log/slog"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/mikeschinkel/go-dt"
-	"github.com/mikeschinkel/go-tealeaves/teacrumbs"
 	"github.com/mikeschinkel/go-tealeaves/teaguide"
+	"github.com/mikeschinkel/go-tealeaves/tealayout"
 	"github.com/mikeschinkel/go-tealeaves/teastatus"
 	"github.com/mikeschinkel/go-tealeaves/teautils"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
@@ -16,13 +15,10 @@ import (
 )
 
 // StackViewer is the interface all stack-based UI views must implement.
+// It embeds tealayout.StackView which provides: tea.Model, OnEnter, OnExit,
+// Breadcrumb, and SetSize. Gomion-specific methods are added on top.
 type StackViewer interface {
-	tea.Model // Init(), Update(), View()
-
-	// Lifecycle
-
-	OnEnter() tea.Cmd // Called when view becomes active
-	OnExit() tea.Cmd  // Called when view becomes inactive
+	tealayout.StackView // tea.Model + OnEnter/OnExit + Breadcrumb + SetSize(w,h)
 
 	// Navigation
 
@@ -32,9 +28,6 @@ type StackViewer interface {
 	// HandleDrillDown creates the next viewer for drill-down navigation
 	// Returns the new viewer to push onto the stack, or an error if drill-down not supported
 	HandleDrillDown(msg DrillDownMsg, args DrillDownArgs) (StackViewer, error)
-
-	// Breadcrumb returns the breadcrumb for this view at render time.
-	Breadcrumb() teacrumbs.Crumb
 
 	// Rendering
 
@@ -49,11 +42,6 @@ type StackViewer interface {
 	// StatusIndicators returns right-side status indicators.
 	// Return nil for no indicators.
 	StatusIndicators() []teastatus.StatusIndicator
-
-	// Content dimensions
-
-	ContentHeight() int // Height needed excluding borders/chrome
-	ContentWidth() int  // Width needed excluding borders/chrome
 }
 
 // ModuleInfoProvider is an optional interface that views can implement

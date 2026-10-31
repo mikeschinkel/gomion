@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image/color"
 	"log/slog"
 	"strings"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/mikeschinkel/go-dt/dtx"
 	"github.com/mikeschinkel/go-tealeaves/teacrumbs"
 	"github.com/mikeschinkel/go-tealeaves/teaguide"
+	"github.com/mikeschinkel/go-tealeaves/tealayout"
 	"github.com/mikeschinkel/go-tealeaves/teamodal"
 	"github.com/mikeschinkel/go-tealeaves/teastatus"
 	"github.com/mikeschinkel/go-tealeaves/teatree"
@@ -51,14 +51,17 @@ type FileIntentModel struct {
 	// Layout dimensions
 	terminalWidth  int
 	terminalHeight int
-	leftPaneWidth  int
+
+	// Layout
+	layout       *tealayout.TreeContentLayout[*fileIntentTreeAdapter, *fileIntentRightAdapter]
+	treeAdapter  *fileIntentTreeAdapter
+	rightAdapter *fileIntentRightAdapter
 
 	// UI components
 	FolderTree    FileIntentTreeModel // Hierarchical tree view of files
 	FileContent   FileContentModel    // File content display (for file selection)
 	FilesTable    FilesTableModel     // Files table display (for directory selection)
 	IsContentView bool                // false = showing directory table, true = showing file content
-	FocusPane     Pane                // Which pane has focus (left or right)
 
 	// Modal dialogs
 	confirmApplyModal  teamodal.ConfirmModel // Yes/No confirmation for applying ignore/exclude intents
@@ -143,7 +146,6 @@ func NewFileIntentModel(args FileIntentModelArgs) (m FileIntentModel) {
 		planFileset:      args.PlanFileset,
 		moduleDir:        dt.DirPathJoin(args.UserRepo.Root, args.ModulePath),
 		CommitScope:      gomion.ModuleScope, // Default to module scope
-		FocusPane:        LeftPane,
 		commitGroupPaths: args.CommitGroupPaths,
 		hasDependencies:  args.HasDependencies,
 		keyRegistry:      args.KeyRegistry,
@@ -231,6 +233,23 @@ func NewFileIntentModel(args FileIntentModelArgs) (m FileIntentModel) {
 		},
 		DefaultIndex: 1, // Focus "Run verification" by default
 	})
+
+	// Create layout adapter for the tree (left pane)
+	m.treeAdapter = &fileIntentTreeAdapter{
+		model:       m.FolderTree,
+		borderColor: m.palette.System.Border,
+		focusColor:  m.palette.System.FocusBorder,
+	}
+
+	// Create right-pane adapter (handles file content / table switching)
+	m.rightAdapter = &fileIntentRightAdapter{
+		borderColor: m.palette.System.Border,
+		focusColor:  m.palette.System.FocusBorder,
+	}
+
+	// Create TreeContentLayout (Fit tree on left, Flex content on right)
+	m.layout = tealayout.NewTreeContentLayout(m.treeAdapter, m.rightAdapter)
+	m.layout.SetSize(m.terminalWidth, m.PaneHeight())
 
 end:
 	return m
@@ -473,7 +492,7 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 		default:
-			if m.FocusPane == LeftPane {
+			if m.treeFocused() {
 				// See if key pressed for KeyMsg indicates a valid file intent to change
 				// when tree has focus.
 				if intent, matched := m.Keys.IntentFromKeyMsg(msg); matched {
@@ -725,11 +744,11 @@ end:
 	if m.CanView() {
 
 		// Delegate to focused pane
-		switch m.FocusPane {
-		case LeftPane:
+		switch {
+		case m.treeFocused():
 			m, cmd = m.handleLeftPaneFocus(msg)
 			cmds = appendCmd(cmds, cmd)
-		case RightPane:
+		case m.contentFocused():
 			m, cmd = m.handleRightPaneFocus(msg)
 			cmds = appendCmd(cmds, cmd)
 		default:
@@ -764,17 +783,10 @@ func (m FileIntentModel) changeIntent(msg changeIntentMsg) FileIntentModel {
 //
 //goland:noinspection GoAssignmentToReceiver
 func (m FileIntentModel) View() (result tea.View) {
-	var sb strings.Builder
-	var leftBorderColor color.Color
-	var rightBorderColor color.Color
-	var leftPane string
-	var actualLeftWidth int
-	var rightWidth int
-	var basePaneStyle lipgloss.Style
-	var rightPane string
-	var body string
+	var rendered string
 	var view string
-	var w, h int
+	var err error
+	var contentHeight int
 
 	m.Logger.Info("FileIntentModel.View()")
 
@@ -788,65 +800,31 @@ func (m FileIntentModel) View() (result tea.View) {
 		goto end
 	}
 
-	// Calculate border colors based on focus
-	leftBorderColor = m.palette.System.Border
-	rightBorderColor = m.palette.System.Border
-
-	if m.FocusPane == LeftPane {
-		leftBorderColor = m.palette.System.FocusBorder
-	}
-	if m.FocusPane == RightPane {
-		rightBorderColor = m.palette.System.FocusBorder
+	if m.layout == nil {
+		result = tea.NewView("Initializing...")
+		goto end
 	}
 
-	// Set border color on the self-framed tree before rendering
-	m.FolderTree = m.FolderTree.SetBorderColor(leftBorderColor)
-	leftPane = m.FolderTree.View().Content
+	// Sync adapters with current model state (value-copy safety)
+	m.treeAdapter.model = m.FolderTree
 
-	// Compute right pane width from ACTUAL rendered left pane width.
-	// This is robust against any measurement discrepancy in lipgloss v2.
-	actualLeftWidth = lipgloss.Width(leftPane)
-	rightWidth = m.terminalWidth - actualLeftWidth
-
-	// Right pane style (still externally managed)
-	basePaneStyle = lipgloss.NewStyle().
-		BorderStyle(lipgloss.RoundedBorder()).
-		Height(m.PaneHeight())
-
-	switch {
-	case m.IsContentView:
-		// v2: Width() = total rendered width. rendered = Width.
-		// Content = Width - borders(2) - padding(1) = rightWidth - 3.
-		// Size viewport to inner content width so lines aren't truncated.
-		m.FileContent = m.FileContent.SetSize(rightWidth-3, m.PaneInnerHeight())
-		rightPane = basePaneStyle.
-			Width(rightWidth).
-			PaddingLeft(1).
-			BorderForeground(rightBorderColor).
-			Render(m.FileContent.View().Content)
-	case m.FilesTable.Ready():
-		// Table manages its own borders. SetSize(w,h) = total rendered area.
-		// Wrapper has no border, so Width(w) → rendered = w.
-		w, h = rightWidth, m.PaneHeight()
-		m.FilesTable = m.FilesTable.SetBorderColor(rightBorderColor).SetSize(w, h)
-		rightPane = lipgloss.NewStyle().
-			Width(w).
-			Height(h).
-			Render(m.FilesTable.View().Content)
+	// Set right-pane render function based on current content mode
+	m.rightAdapter.renderFunc = func(width, height int, focused bool) string {
+		return m.renderRightPane(width, height, focused)
 	}
 
-	switch {
-	case leftPane == "":
-		body = rightPane
-	case rightPane == "":
-		body = leftPane
-	default:
-		body = lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane)
+	// Set layout dimensions
+	contentHeight = m.PaneHeight()
+	m.layout.SetSize(m.terminalWidth, contentHeight)
+	m.layout.MarkDirty()
+
+	rendered, err = m.layout.Render()
+	if err != nil {
+		result = tea.NewView(fmt.Sprintf("Layout error: %v", err))
+		goto end
 	}
 
-	sb.WriteString(body)
-
-	view = sb.String()
+	view = rendered
 
 	// Overlay modals if open (modals handle their own rendering and positioning)
 	if m.confirmApplyModal.IsOpen() {
@@ -863,6 +841,24 @@ func (m FileIntentModel) View() (result tea.View) {
 
 end:
 	return result
+}
+
+// renderRightPane renders the right pane content based on current mode.
+// Called by the fileIntentRightAdapter's ContentFunc.
+func (m FileIntentModel) renderRightPane(width, height int, focused bool) string {
+	switch {
+	case m.IsContentView:
+		// File content mode: render content inside a styled border
+		m.FileContent = m.FileContent.SetSize(width-3, height-PaneBorderLines)
+		return m.rightAdapter.renderFileContent(m.FileContent.View().Content)
+	case m.FilesTable.Ready():
+		// Table mode: table is self-framed, render without extra border
+		borderColor := m.rightAdapter.currentBorderColor()
+		m.FilesTable = m.FilesTable.SetBorderColor(borderColor).SetSize(width, height)
+		return m.rightAdapter.renderTable(m.FilesTable.View().Content)
+	default:
+		return ""
+	}
 }
 
 // CanView implements StackViewer - returns true if model is initialized and ready
@@ -1111,15 +1107,26 @@ func (m FileIntentModel) IntentFunc() IntentFunc {
 
 // togglePane switches focus between left and right panes
 func (m FileIntentModel) togglePane() FileIntentModel {
-	m.Logger.Info("FileIntentModel.togglePane()", "old_pane", m.FocusPane.String())
-	switch m.FocusPane {
-	case LeftPane:
-		m.FocusPane = RightPane
-	default:
-		m.FocusPane = LeftPane
+	if m.layout != nil {
+		m.layout.ToggleFocus()
 	}
-	m.Logger.Info("FileIntentModel.togglePane()", "new_pane", m.FocusPane.String())
 	return m
+}
+
+// treeFocused returns true if the tree (left) pane has focus.
+func (m FileIntentModel) treeFocused() bool {
+	if m.layout == nil {
+		return true
+	}
+	return m.layout.TreeFocused()
+}
+
+// contentFocused returns true if the content (right) pane has focus.
+func (m FileIntentModel) contentFocused() bool {
+	if m.layout == nil {
+		return false
+	}
+	return m.layout.ContentFocused()
 }
 
 // WithUpdatedYOffset updates the cached scroll position for a file
@@ -1309,6 +1316,12 @@ func (m FileIntentModel) OnEnter() tea.Cmd {
 }
 
 // OnExit implements StackViewer - called when view becomes inactive
+// SetSize implements tealayout.StackView.
+func (m *FileIntentModel) SetSize(width, height int) {
+	m.terminalWidth = width
+	m.terminalHeight = height
+}
+
 func (m FileIntentModel) OnExit() tea.Cmd {
 	// Trigger immediate save to ensure all pending intent changes are persisted.
 	// Without this, debounced saves (3s timer) may not fire if the user exits quickly.
@@ -1464,15 +1477,6 @@ end:
 	return viewer, err
 }
 
-// ContentHeight implements StackViewer - returns height needed for content
-func (m FileIntentModel) ContentHeight() int {
-	return m.terminalHeight
-}
-
-// ContentWidth implements StackViewer - returns width needed for content
-func (m FileIntentModel) ContentWidth() int {
-	return m.terminalWidth
-}
 
 // Message types for modal operations
 type openApplyConfirmModalMsg struct {
@@ -1916,7 +1920,7 @@ func (m FileIntentModel) computeCurrentFilesHash() string {
 // WithVerified updates the verification state on this view.
 func (m FileIntentModel) WithVerified(verified bool) StackViewer {
 	m.isVerified = verified
-	return m
+	return &m
 }
 
 // =============================================================================

@@ -16,6 +16,7 @@ import (
 	"github.com/mikeschinkel/go-tealeaves/teacrumbs"
 	"github.com/mikeschinkel/go-tealeaves/teadiff"
 	"github.com/mikeschinkel/go-tealeaves/teaguide"
+	"github.com/mikeschinkel/go-tealeaves/tealayout"
 	"github.com/mikeschinkel/go-tealeaves/teamodal"
 	"github.com/mikeschinkel/go-tealeaves/teastatus"
 	"github.com/mikeschinkel/go-tealeaves/teatree"
@@ -150,6 +151,11 @@ type BatchAssignmentModel struct {
 	terminalWidth  int
 	terminalHeight int
 
+	// Layout
+	layout       *tealayout.TreeContentLayout[*batchTreeAdapter, *batchRightAdapter]
+	treeAdapter  *batchTreeAdapter
+	rightAdapter *batchRightAdapter
+
 	// Pane visibility
 	showPane1 bool // Tree
 	showPane2 bool // Committed state
@@ -179,7 +185,7 @@ type BatchAssignmentModel struct {
 	// Commit message editing
 	messageEditor     CommitMessageEditor
 	messageSelector   teamodal.ListModel[MessageListItem]
-	generatingModal   teamodal.ProgressModal // Modal for "Generating Commit Message..." with cancel/background options
+	generatingModal   teamodal.ProgressModel // Modal for "Generating Commit Message..." with cancel/background options
 	selectedGroupID   int                    // Currently selected commit group (for message editing)
 	showMessageEditor bool                   // true when CommitGroup selected (vs context pane)
 
@@ -299,6 +305,21 @@ func NewBatchAssignmentModel(args BatchAssignmentModelArgs) (m BatchAssignmentMo
 	// Calculate all layout dimensions
 	m = m.calculateLayout()
 
+	// Create layout adapters
+	promptStyle := m.palette.System.AccentAlt.Foreground().Bold(true)
+	m.treeAdapter = &batchTreeAdapter{
+		model:       m.treePane,
+		heading:     promptStyle.Render(treeHeading),
+		borderColor: m.palette.System.Border,
+		focusColor:  m.palette.System.FocusBorder,
+		focused:     true, // Tree starts with focus
+	}
+	m.rightAdapter = &batchRightAdapter{
+		borderColor: m.palette.System.Border,
+		focusColor:  m.palette.System.FocusBorder,
+	}
+	m.layout = tealayout.NewTreeContentLayout(m.treeAdapter, m.rightAdapter)
+
 	// Initialize split diff pane with calculated dimensions
 	m.splitPane = teadiff.NewSplitDiffModel(&teadiff.SplitDiffModelArgs{Width: m.splitContentWidth, Height: m.calculatePaneInnerHeight(), Logger: m.Logger, HighlightFunc: func(text, language string) string { result, _ := HighlightCode(text, language); return result }})
 
@@ -348,7 +369,7 @@ func NewBatchAssignmentModel(args BatchAssignmentModelArgs) (m BatchAssignmentMo
 	m.messageSelector.Keys.Edit.SetEnabled(false)
 
 	// Initialize generating modal (used for AI message generation)
-	m.generatingModal = teamodal.NewProgressModal(&teamodal.ProgressModalArgs{
+	m.generatingModal = teamodal.NewProgressModel(&teamodal.ProgressModelArgs{
 		ScreenWidth:       args.Width,
 		ScreenHeight:      args.Height,
 		Title:             "Commit Message",
@@ -1114,115 +1135,57 @@ func (m BatchAssignmentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // View implements tea.Model
 // View implements tea.Model (FOLLOWS ClearPath)
 func (m BatchAssignmentModel) View() (view tea.View) {
-	var panes []string
-	var paneHeight int
-	var treeRendered string
-	var splitRendered string
-	var treeWidth int
-	var splitWidth int
-	var totalWidth int
-	var treeContent string
-	var treeContentActualWidth int
-	var contentLineCount int
-	var contentLines []string
-	var treeStyle lipgloss.Style
+	var rendered string
 	var background string
-	var promptStyle lipgloss.Style
+	var paneHeight int
+	var err error
 
 	if !m.CanView() {
 		view = tea.NewView("Loading commit review...")
 		goto end
 	}
 
-	paneHeight = m.calculatePaneHeight()
+	if m.layout == nil {
+		view = tea.NewView("Initializing...")
+		goto end
+	}
 
-	// Create styled panes based on visibility
+	// Sync adapters with current model state (value-copy safety)
+	m.treeAdapter.model = m.treePane
+
+	// Set right-pane render function based on current state
+	m.rightAdapter.renderFunc = func(width, height int, focused bool) string {
+		return m.renderRightContent(width, height)
+	}
+
+	// Update focus state
+	if m.focusedPane == FocusTree {
+		m.layout.FocusTree()
+	} else {
+		m.layout.FocusContent()
+	}
+
+	// Handle pane visibility
 	if m.showPane1 {
-		// Heading + tree content
-		promptStyle = m.palette.System.AccentAlt.Foreground().
-			Bold(true)
-		treeContent = promptStyle.Render(treeHeading) + "\n" + m.treePane.View().Content
-		contentLines = strings.Split(treeContent, "\n")
-		if len(contentLines) > 0 {
-			treeContentActualWidth = ansi.StringWidth(contentLines[0])
-			contentLineCount = len(contentLines)
-		}
-
-		// DEBUG: Log if tree content is empty
-		if treeContent == "" || contentLineCount == 0 {
-			m.Logger.Warn("TREE BLANK DEBUG: Tree content is empty",
-				"treeContent", treeContent,
-				"contentLineCount", contentLineCount,
-				"modalOpen", m.batchSelector.IsOpen(),
-			)
-		}
-
-		// Tree pane: auto-sizes to content width, right padding is dynamic
-		// v2: Width() IS total rendered width (border + padding + content all inside)
-		// Using Width(total - border) causes premature word-wrapping (BEST_PRACTICES_CHARM_V2.md)
-		treeStyle = lipgloss.NewStyle().
-			Width(m.treeTotalWidth).
-			PaddingLeft(1).
-			PaddingRight(m.treeRightPadding).
-			Height(paneHeight).
-			BorderStyle(lipgloss.RoundedBorder()).
-			BorderForeground(m.treeBorderColor())
-
-		treeRendered = treeStyle.Render(treeContent)
-		panes = append(panes, treeRendered)
-
-		// Measure actual width (first line of rendered output)
-		if lines := strings.Split(treeRendered, "\n"); len(lines) > 0 {
-			treeWidth = ansi.StringWidth(lines[0])
-		}
-
-		// DEBUG: Log tree rendering details
-		m.Logger.Info("WIDTH DEBUG View tree details",
-			"treeContentWidth", m.treeContentWidth,
-			"treeContentActualWidth", treeContentActualWidth,
-			"treeRightPadding", m.treeRightPadding,
-			"treeTotalWidth", m.treeTotalWidth,
-			"treeRenderedWidth", treeWidth,
-		)
+		m.layout.ShowBoth()
+	} else {
+		m.layout.SoloContent()
 	}
 
-	// Right pane: message editor, split diff, or context info
-	// Parent applies custom border with T-connectors
-	if m.showPane2 && m.showPane3 {
-		switch {
-		case m.showMessageEditor:
-			// Show message editor for CommitGroup nodes
-			splitRendered = m.renderMessageEditorWithBorder()
-		case m.showContextPane:
-			// Show context info pane for directory/unassigned nodes
-			splitRendered = m.renderContextPaneWithBorder()
-		default:
-			// Show split diff pane for file nodes
-			splitRendered = m.renderSplitPaneWithBorder()
-		}
-		panes = append(panes, splitRendered)
+	// Set layout dimensions
+	paneHeight = m.calculatePaneHeight()
+	m.layout.SetSize(m.terminalWidth, paneHeight)
+	m.layout.MarkDirty()
 
-		// Measure actual width (first line of rendered output)
-		if lines := strings.Split(splitRendered, "\n"); len(lines) > 0 {
-			splitWidth = ansi.StringWidth(lines[0])
-		}
+	rendered, err = m.layout.Render()
+	if err != nil {
+		view = tea.NewView(fmt.Sprintf("Layout error: %v", err))
+		goto end
 	}
 
-	totalWidth = treeWidth + splitWidth
-
-	// DEBUG: Log actual rendered widths
-	m.Logger.Info("WIDTH DEBUG View",
-		"treeWidth", treeWidth,
-		"splitWidth", splitWidth,
-		"totalWidth", totalWidth,
-		"terminalWidth", m.terminalWidth,
-		"gap", m.terminalWidth-totalWidth,
-	)
-
-	background = lipgloss.JoinHorizontal(lipgloss.Top, panes...)
+	background = rendered
 
 	// Overlay unverified warning if entered without verification
-	m.Logger.Debug("View: checking isVerified", "isVerified", m.isVerified)
 	if !m.isVerified {
 		background = m.overlayUnverifiedWarning(background)
 	}
@@ -1257,6 +1220,22 @@ func (m BatchAssignmentModel) View() (view tea.View) {
 
 end:
 	return view
+}
+
+// renderRightContent renders the right pane content based on current state.
+// Called by the batchRightAdapter's renderFunc.
+func (m BatchAssignmentModel) renderRightContent(width, height int) string {
+	if !(m.showPane2 && m.showPane3) {
+		return ""
+	}
+	switch {
+	case m.showMessageEditor:
+		return m.renderMessageEditorWithBorder()
+	case m.showContextPane:
+		return m.renderContextPaneWithBorder()
+	default:
+		return m.renderSplitPaneWithBorder()
+	}
 }
 
 // overlayUnverifiedWarning overlays "[UNVERIFIED]" warning over the bottom border of the tree view
@@ -1303,7 +1282,7 @@ func (m BatchAssignmentModel) WithVerified(verified bool) StackViewer {
 		"oldValue", m.isVerified,
 		"newValue", verified)
 	m.isVerified = verified
-	return m
+	return &m
 }
 
 // OnEnter implements StackViewer
@@ -1312,6 +1291,12 @@ func (m BatchAssignmentModel) OnEnter() tea.Cmd {
 }
 
 // OnExit implements StackViewer
+// SetSize implements tealayout.StackView.
+func (m *BatchAssignmentModel) SetSize(width, height int) {
+	m.terminalWidth = width
+	m.terminalHeight = height
+}
+
 func (m BatchAssignmentModel) OnExit() tea.Cmd {
 	// Trigger immediate save when exiting to ensure all changes are persisted
 	return m.requestImmediateSaveCmd()
@@ -1441,16 +1426,6 @@ func (m BatchAssignmentModel) StatusIndicators() (indicators []teastatus.StatusI
 		})
 	}
 	return indicators
-}
-
-// ContentHeight implements StackViewer
-func (m BatchAssignmentModel) ContentHeight() int {
-	return m.terminalHeight
-}
-
-// ContentWidth implements StackViewer
-func (m BatchAssignmentModel) ContentWidth() int {
-	return m.terminalWidth
 }
 
 // togglePane toggles the visibility of a pane (1, 2, or 3)

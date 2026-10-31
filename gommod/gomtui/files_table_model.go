@@ -120,11 +120,11 @@ func NewFilesTableModel(args FilesTableModelArgs) FilesTableModel {
 		WithColCursorMode(true).           // Enable cell cursor mode (left/right navigate cells, not pages)
 		WithFooterVisibility(false).        // Hide "1/1" pagination footer
 		WithHorizontalFreezeColumnCount(1). // Freeze first column (#) when scrolling
-		HeaderStyle(args.Theme.Grid.HeaderStyle).
-		SelectableRows(false).            // We don't need checkboxes, just highlighting
-		HighlightStyle(noHighlightStyle).              // Disable built-in row highlighting - we handle it per-cell
+		WithHeaderStyle(args.Theme.Grid.HeaderStyle).
+		WithSelectableRows(false).                     // We don't need checkboxes, just highlighting
+		WithHighlightStyle(noHighlightStyle).          // Disable built-in row highlighting - we handle it per-cell
 		WithColCursorStyle(lipgloss.NewStyle()).        // Disable built-in col cursor highlighting - we handle it per-cell
-		BorderRounded().
+		WithBorder(teagrid.BorderRounded()).
 		WithBaseStyle(args.Theme.Grid.BaseStyle).
 		WithSize(args.Width, args.Height) // Must be last: sets viewport, computes pageSize, clamps cursors
 
@@ -525,7 +525,7 @@ func adjustColorForSelection(clr color.Color, isSelected bool) color.Color {
 //
 // Only ONE cell in the entire table has reverse-video at a time (the "cursor").
 // See README.md "Two-Level Selection System" for details.
-func styledMetadataCell(text string, baseColor color.Color, colors GomionColors, isSelectedRow bool, isCurrentCell bool) teagrid.StyledCell {
+func styledMetadataCell(text string, baseColor color.Color, colors GomionColors, isSelectedRow bool, isCurrentCell bool) teagrid.CellValue {
 	// Adjust color brightness based on selection
 	adjusted := adjustColorForSelection(baseColor, isSelectedRow)
 
@@ -542,7 +542,7 @@ func styledMetadataCell(text string, baseColor color.Color, colors GomionColors,
 		style = style.Reverse(true)
 	}
 
-	return teagrid.NewStyledCell(text, style)
+	return teagrid.NewCellValue(text, style)
 }
 
 // styledIntentCell returns a styled cell for intent column with semantic colors.
@@ -553,7 +553,7 @@ func styledMetadataCell(text string, baseColor color.Color, colors GomionColors,
 //
 // Special case: EXCLUDE label gets leading space for alignment.
 // See README.md "Two-Level Selection System" for details.
-func styledIntentCell(disp gomion.FileIntent, colors GomionColors, isSelectedRow bool, isCurrentCell bool) teagrid.StyledCell {
+func styledIntentCell(disp gomion.FileIntent, colors GomionColors, isSelectedRow bool, isCurrentCell bool) teagrid.CellValue {
 	// Get intent's semantic color and adjust for selection
 	adjusted := adjustColorForSelection(colors.IntentColor(disp), isSelectedRow)
 
@@ -576,28 +576,28 @@ func styledIntentCell(disp gomion.FileIntent, colors GomionColors, isSelectedRow
 		label = " " + label // Add leading space for alignment
 	}
 
-	return teagrid.NewStyledCell(label, style)
+	return teagrid.NewCellValue(label, style)
 }
 
 //
 //// styledStatusCell returns a styled cell for git staging status with color.
-//func styledStatusCell(metadata *FileMeta) teagrid.StyledCell {
+//func styledStatusCell(metadata *FileMeta) teagrid.CellValue {
 //	if metadata == nil {
-//		return teagrid.NewStyledCell("---", lipgloss.NewStyle())
+//		return teagrid.NewCellValue("---", lipgloss.NewStyle())
 //	}
 //	color := StagingRGBColor(metadata.Staging)
 //	style := lipgloss.NewStyle().Foreground(lipgloss.Color(color))
-//	return teagrid.NewStyledCell(metadata.Staging.Label(), style)
+//	return teagrid.NewCellValue(metadata.Staging.Label(), style)
 //}
 
 // styledChangeCell returns a styled cell for change type with color.
 // isSelectedRow: entire row gets bold + brighter colors
 // isCurrentCell: this specific cell also gets reverse-video
-func styledChangeCell(file *teatree.File, colors GomionColors, isSelectedRow bool, isCurrentCell bool) teagrid.StyledCell {
+func styledChangeCell(file *teatree.File, colors GomionColors, isSelectedRow bool, isCurrentCell bool) teagrid.CellValue {
 	//meta := file.Meta()
 
 	if !file.HasData() {
-		return teagrid.NewStyledCell("---", lipgloss.NewStyle())
+		return teagrid.NewCellValue("---", lipgloss.NewStyle())
 	}
 
 	fileData, err := dtx.AssertType[*gompkg.FileData](file.Data())
@@ -621,7 +621,7 @@ func styledChangeCell(file *teatree.File, colors GomionColors, isSelectedRow boo
 		style = style.Reverse(true)
 	}
 
-	return teagrid.NewStyledCell(changeType.String(), style)
+	return teagrid.NewCellValue(changeType.String(), style)
 }
 
 // formatFileSize converts bytes to human-readable format.
@@ -677,7 +677,7 @@ func padRows(rows []teagrid.Row, targetCount int) []teagrid.Row {
 
 // emptyTableRow returns a teagrid row with empty cells for all columns.
 func emptyTableRow() teagrid.Row {
-	empty := teagrid.NewStyledCell("", lipgloss.NewStyle())
+	empty := teagrid.NewCellValue("", lipgloss.NewStyle())
 	return teagrid.NewRow(teagrid.RowData{
 		colKeyRowNum:   empty,
 		colKeyIntent:   empty,

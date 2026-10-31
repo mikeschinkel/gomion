@@ -16,6 +16,7 @@ import (
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-tealeaves/teacrumbs"
 	"github.com/mikeschinkel/go-tealeaves/teaguide"
+	"github.com/mikeschinkel/go-tealeaves/tealayout"
 	"github.com/mikeschinkel/go-tealeaves/teamodal"
 	"github.com/mikeschinkel/go-tealeaves/teastatus"
 	"github.com/mikeschinkel/go-tealeaves/teautils"
@@ -73,6 +74,11 @@ type TaggingModel struct {
 	// Dimensions
 	terminalWidth  int
 	terminalHeight int
+
+	// Layout
+	layout       *tealayout.TreeContentLayout[*taggingTreeAdapter, *taggingRightAdapter]
+	treeAdapter  *taggingTreeAdapter
+	rightAdapter *taggingRightAdapter
 
 	// UI components
 	treePane         TaggingTreeModel // Left pane: tree view
@@ -222,6 +228,24 @@ func NewTaggingModel(args TaggingModelArgs) (m TaggingModel) {
 
 	m.metadataViewport.SetHorizontalStep(4)
 	m.diffViewport.SetHorizontalStep(4)
+
+	// Create layout adapter for the tree (left pane)
+	promptStyle := m.palette.System.AccentAlt.Foreground().Bold(true)
+	m.treeAdapter = &taggingTreeAdapter{
+		model:       m.treePane,
+		prompt:      promptStyle.Render("Assign Release Tag:"),
+		borderColor: m.palette.System.Border,
+		focusColor:  m.palette.System.FocusBorder,
+	}
+
+	// Create right-pane adapter
+	m.rightAdapter = &taggingRightAdapter{
+		borderColor: m.palette.System.Border,
+		focusColor:  m.palette.System.FocusBorder,
+	}
+
+	// Create TreeContentLayout (Fit tree on left, Flex content on right)
+	m.layout = tealayout.NewTreeContentLayout(m.treeAdapter, m.rightAdapter)
 
 	// Load saved annotations from commit plan
 	m = m.loadAnnotationsFromCommitPlan()
@@ -1121,9 +1145,13 @@ func (m TaggingModel) handleToggleHide() TaggingModel {
 }
 
 // effectiveLayout returns the effective layout mode.
+// When fullscreen diff is active, forces tagLayoutDiffOnly.
 // When no diff content is available, forces tagLayoutMetaOnly
 // (both split and diffOnly are pointless with an empty diff pane).
 func (m TaggingModel) effectiveLayout() tagLayoutMode {
+	if m.fullscreenDiff && m.hasDiffContent {
+		return tagLayoutDiffOnly
+	}
 	if !m.hasDiffContent {
 		return tagLayoutMetaOnly
 	}
@@ -1602,23 +1630,59 @@ func (m TaggingModel) deleteTagCmd() tea.Cmd {
 	}
 }
 
-// View implements tea.Model
 // View implements tea.Model (FOLLOWS ClearPath)
 func (m TaggingModel) View() (result tea.View) {
-	var body string
-	var contentHeight int
+	var rendered string
 	var view string
+	var contentHeight int
+	var err error
 
+	if m.layout == nil {
+		result = tea.NewView("Initializing...")
+		goto end
+	}
+
+	// Sync adapters with current model state (value-copy safety)
+	m.treeAdapter.model = m.treePane
+	m.treeAdapter.state = m.state
+
+	// Set right-pane render function based on current state
+	m.rightAdapter.renderFunc = func(width, height int, focused bool) string {
+		return m.renderRightPane(width, height)
+	}
+
+	// Handle fullscreen diff: hide tree, show only content
+	if m.fullscreenDiff {
+		m.layout.SoloContent()
+	} else {
+		m.layout.ShowBoth()
+	}
+
+	// Update focus: tree is focused in split mode, content in other modes
+	if m.layoutMode == tagLayoutSplit && !m.fullscreenDiff {
+		m.layout.FocusTree()
+	} else {
+		m.layout.FocusContent()
+	}
+
+	// Set layout dimensions
 	contentHeight = m.terminalHeight - 2 // 1 for breadcrumbs, 1 for status bar
+	m.layout.SetSize(m.terminalWidth, contentHeight)
+	m.layout.MarkDirty()
 
-	body = m.viewBody(contentHeight)
-	if body == "" {
+	rendered, err = m.layout.Render()
+	if err != nil {
+		result = tea.NewView(fmt.Sprintf("Layout error: %v", err))
+		goto end
+	}
+
+	if rendered == "" {
 		result = tea.NewView("Terminal too narrow")
 		goto end
 	}
 
 	// Overlay modals if open
-	view = body
+	view = rendered
 	if m.confirmTagModal.IsOpen() {
 		view = m.confirmTagModal.OverlayModal(view)
 	}
@@ -1644,71 +1708,6 @@ end:
 	return result
 }
 
-// viewBody renders the main body content (fullscreen diff or split panes).
-// Returns empty string if terminal is too narrow.
-func (m TaggingModel) viewBody(contentHeight int) (body string) {
-	var leftPane string
-	var rightPane string
-	var leftWidth int
-	var rightWidth int
-
-	if m.fullscreenDiff {
-		body = m.renderFullscreenDiff(m.terminalWidth, contentHeight)
-		goto end
-	}
-
-	// Left pane: auto-sized by tree content, with minimum width
-	leftWidth = m.treePane.LayoutWidth() + 4 // +4 for border(2) + padding(2)
-	if leftWidth < 30 {
-		leftWidth = 30
-	}
-	if leftWidth > m.terminalWidth*3/5 {
-		leftWidth = m.terminalWidth * 3 / 5
-	}
-	rightWidth = m.terminalWidth - leftWidth
-
-	if rightWidth < 10 {
-		goto end
-	}
-
-	// Left pane: tree view
-	leftPane = m.renderLeftPane(leftWidth, contentHeight)
-
-	// Right pane: context-sensitive content
-	rightPane = m.renderRightPane(rightWidth, contentHeight)
-
-	body = lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane)
-
-end:
-	return body
-}
-
-// renderLeftPane renders the left pane with the tree view
-func (m TaggingModel) renderLeftPane(width, height int) string {
-	var content string
-	var borderColor color.Color
-
-	promptStyle := m.palette.System.AccentAlt.Foreground().Bold(true)
-
-	borderColor = m.palette.System.Border
-	if m.layoutMode == tagLayoutSplit {
-		borderColor = m.palette.System.FocusBorder
-	}
-
-	style := lipgloss.NewStyle().
-		BorderStyle(lipgloss.RoundedBorder()).
-		BorderForeground(borderColor).
-		Width(width).
-		Height(height).
-		Padding(0, 1)
-
-	if m.state == tagStateLoading {
-		return style.Render("Loading...")
-	}
-
-	content = promptStyle.Render("Assign Release Tag:") + "\n" + m.treePane.View().Content
-	return style.Render(content)
-}
 
 // renderRightPane renders the right pane based on effective layout mode.
 // Split mode uses a connected separator (├──┤) between metadata and diff.
@@ -1833,17 +1832,6 @@ func (m TaggingModel) renderRightPaneSplit(width, height int) string {
 	return strings.Join(metaLines, "\n") + "\n" + separator + "\n" + strings.Join(diffLines, "\n")
 }
 
-// renderFullscreenDiff renders the diff viewport full-screen (no tree, no metadata).
-func (m TaggingModel) renderFullscreenDiff(width, height int) string {
-	style := lipgloss.NewStyle().
-		BorderStyle(lipgloss.RoundedBorder()).
-		BorderForeground(m.palette.System.FocusBorder).
-		Width(width).
-		Height(height).
-		MaxHeight(height).
-		Padding(0, 1)
-	return style.Render(m.diffViewport.View())
-}
 
 // updateContextContent updates the right pane based on the focused node.
 // Sets both metadataContent (upper-right) and diffViewport (lower-right).
@@ -2534,6 +2522,12 @@ func (m TaggingModel) OnEnter() tea.Cmd {
 }
 
 // OnExit implements StackViewer
+// SetSize implements tealayout.StackView.
+func (m *TaggingModel) SetSize(width, height int) {
+	m.terminalWidth = width
+	m.terminalHeight = height
+}
+
 func (m TaggingModel) OnExit() tea.Cmd {
 	if m.commitPlan == nil {
 		return nil
@@ -2749,15 +2743,6 @@ func (m TaggingModel) StatusIndicators() []teastatus.StatusIndicator {
 	return indicators
 }
 
-// ContentHeight implements StackViewer
-func (m TaggingModel) ContentHeight() int {
-	return m.terminalHeight
-}
-
-// ContentWidth implements StackViewer
-func (m TaggingModel) ContentWidth() int {
-	return m.terminalWidth
-}
 
 // BuildGuideData returns context-aware workflow guidance for the tagging view.
 func (m TaggingModel) BuildGuideData() (data teaguide.GuideData) {

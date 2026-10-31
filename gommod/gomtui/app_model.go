@@ -15,6 +15,7 @@ import (
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-tealeaves/teacrumbs"
 	"github.com/mikeschinkel/go-tealeaves/teaguide"
+	"github.com/mikeschinkel/go-tealeaves/tealayout"
 	"github.com/mikeschinkel/go-tealeaves/teahelp"
 	"github.com/mikeschinkel/go-tealeaves/teamodal"
 	"github.com/mikeschinkel/go-tealeaves/teanotify"
@@ -47,8 +48,8 @@ type AppModel struct {
 
 	context context.Context // This is not idiomatic for Go, but necessary for a BubbleTea app
 
-	// Multi-view navigation (Phase 1: ViewStack architecture)
-	viewStack *ViewStack // nil until first view is ready
+	// Multi-view navigation
+	viewStack *tealayout.StackLayoutModel // nil until first view is ready
 
 	// File Selection View state (legacy - will be replaced by viewStack)
 	layout FileIntentModel
@@ -800,6 +801,9 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 		if m.viewStack == nil {
 			cmd = m.cmds.requestCreateViewCmd()
 		} else {
+			// Propagate dimensions to StackLayoutModel so pop/push
+			// can pass correct sizes to views via SetSize
+			m.viewStack.SetSize(m.Width, m.Height)
 			cmd = m.cmds.requestScreenDimensionsCmd(m.Width, m.Height)
 		}
 
@@ -931,8 +935,8 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 			cmd, err = m.viewStack.PopTo(msg.Index)
 			if err != nil {
 				m.Logger.Error("Failed to navigate to breadcrumb", "error", err)
-			} else if currentView := m.viewStack.Current(); currentView != nil {
-				m = m.registerViewKeys(currentView)
+			} else if viewer := m.currentViewer(); viewer != nil {
+				m = m.registerViewKeys(viewer)
 			}
 			// Restored view may have stale dimensions — clear renderer buffer and re-send size.
 			cmd = tea.Batch(cmd, clearScreenCmd, m.cmds.requestScreenDimensionsCmd(m.Width, m.Height))
@@ -940,7 +944,7 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 
 	case DrillUpMsg:
 		// Handle drill-up navigation
-		if m.viewStack != nil && m.viewStack.CanDrillUp() {
+		if m.viewStack != nil && m.viewStack.CanPop() {
 			// Before drilling up, restore replace backups for any module
 			// whose commit flow we're exiting (e.g., back from BatchAssignment)
 			m = m.restoreAllReplaceBackups()
@@ -952,8 +956,8 @@ func (m AppModel) Update(msg tea.Msg) (_ tea.Model, cmd tea.Cmd) {
 				m.cmds.onErrorCmd("Failed to drill up", err)
 			} else {
 				// Register keys for the view we drilled back to
-				if currentView := m.viewStack.Current(); currentView != nil {
-					m = m.registerViewKeys(currentView)
+				if viewer := m.currentViewer(); viewer != nil {
+					m = m.registerViewKeys(viewer)
 				}
 			}
 			// Restored view may have stale dimensions — clear renderer buffer and re-send size.
@@ -991,7 +995,8 @@ end:
 
 func (m AppModel) handleDrillDown(msg DrillDownMsg) (cmd tea.Cmd, err error) {
 	var nextViewer StackViewer
-	var cachedViewer StackViewer
+	var cachedView tealayout.StackView
+	var currentViewer StackViewer
 	var cached bool
 	var cacheKey string
 
@@ -1010,10 +1015,10 @@ func (m AppModel) handleDrillDown(msg DrillDownMsg) (cmd tea.Cmd, err error) {
 	}
 
 	// Check cache first
-	cachedViewer, cached = m.viewStack.GetCached(cacheKey)
+	cachedView, cached = m.viewStack.GetCached(cacheKey)
 	if cached {
 		m.Logger.Info("Reusing cached StackViewer", "cache_key", cacheKey, "selector", msg.Selector)
-		nextViewer = cachedViewer
+		nextViewer = cachedView.(StackViewer)
 
 		// Update verification state on cached viewer if it supports it
 		if updater, ok := nextViewer.(VerifiedStateUpdater); ok {
@@ -1021,14 +1026,18 @@ func (m AppModel) handleDrillDown(msg DrillDownMsg) (cmd tea.Cmd, err error) {
 				"isVerified", msg.IsVerified,
 				"selector", msg.Selector)
 			nextViewer = updater.WithVerified(msg.IsVerified)
-		} else {
-			m.Logger.Warn("handleDrillDown: cached viewer does not implement VerifiedStateUpdater",
-				"selector", msg.Selector)
 		}
-	} else {
+	}
+
+	if !cached {
 		// Ask current viewer to create next viewer
 		m.Logger.Info("Creating new StackViewer", "cache_key", cacheKey, "selector", msg.Selector)
-		nextViewer, err = m.viewStack.Current().HandleDrillDown(msg, DrillDownArgs{
+		currentViewer = m.currentViewer()
+		if currentViewer == nil {
+			err = NewErr(ErrViewStackEmpty)
+			goto end
+		}
+		nextViewer, err = currentViewer.HandleDrillDown(msg, DrillDownArgs{
 			Context:     m.context,
 			Logger:      m.Logger,
 			Width:       m.Width,
@@ -1049,18 +1058,46 @@ func (m AppModel) handleDrillDown(msg DrillDownMsg) (cmd tea.Cmd, err error) {
 	}
 
 	// Push to stack (also caches the viewer under cacheKey)
-	cmd, err = m.viewStack.Push(nextViewer, cacheKey)
-	if err != nil {
-		m.Logger.Error("Failed to push view to stack", "error", err)
-		cmd = m.Notify.NewNotifyCmd(teanotify.ErrorKey,
-			fmt.Sprintf("Failed to push view: %v", err))
-	}
+	cmd = m.viewStack.Push(nextViewer, cacheKey)
 
 	// Register keys for the new view
 	m.registerViewKeys(nextViewer)
 
 end:
 	return cmd, err
+}
+
+// toStackView converts a tea.Model returned by Update() into a tealayout.StackView.
+// BubbleTea Update() returns value types (e.g. CommitTargetModel) but StackView
+// requires pointer receivers (SetSize). This wraps values back to pointers.
+func toStackView(model tea.Model) tealayout.StackView {
+	if sv, ok := model.(tealayout.StackView); ok {
+		return sv
+	}
+	switch v := model.(type) {
+	case CommitTargetModel:
+		return &v
+	case FileIntentModel:
+		return &v
+	case BatchAssignmentModel:
+		return &v
+	case TaggingModel:
+		return &v
+	}
+	return nil
+}
+
+// currentViewer returns the current view as a StackViewer, or nil.
+func (m AppModel) currentViewer() StackViewer {
+	if m.viewStack == nil {
+		return nil
+	}
+	sv := m.viewStack.Current()
+	if sv == nil {
+		return nil
+	}
+	viewer, _ := sv.(StackViewer)
+	return viewer
 }
 
 // updateViewStack delegates messages to the current view in the ViewStack
@@ -1079,8 +1116,10 @@ func (m AppModel) updateViewStack(msg tea.Msg) (cmd tea.Cmd) {
 
 	// Delegate to current view in ViewStack
 	model, cmd = m.viewStack.Current().Update(msg)
-	// Update the current view in stack (BubbleTea models are immutable)
-	m.viewStack.UpdateCurrent(model.(StackViewer))
+	// Update the current view in stack (BubbleTea models are immutable).
+	// BubbleTea Update() returns value types, but StackView requires pointer
+	// receivers (SetSize). Convert value types back to pointers.
+	m.viewStack.UpdateCurrent(toStackView(model))
 
 end:
 	return cmd
@@ -1127,15 +1166,14 @@ func (m AppModel) View() (v tea.View) {
 	var row int
 
 	// Check if ViewStack is initialized
-	if m.viewStack == nil || m.viewStack.Current() == nil {
+	currentView = m.currentViewer()
+	if currentView == nil {
 		v = tea.NewView("Initializing...")
 		v.AltScreen = true
 		//v.MouseMode = tea.MouseModeAllMotion
 		v.MouseMode = tea.MouseModeCellMotion
 		goto end
 	}
-
-	currentView = m.viewStack.Current()
 
 	// Check if current view is ready to render
 	if !currentView.CanView() {
@@ -1249,9 +1287,8 @@ func (m AppModel) buildStatusBarIndicators() (indicators []teastatus.StatusIndic
 	}
 
 	// Current view's indicators
-	currentView := m.viewStack.Current()
-	if currentView != nil {
-		indicators = append(indicators, currentView.StatusIndicators()...)
+	if viewer := m.currentViewer(); viewer != nil {
+		indicators = append(indicators, viewer.StatusIndicators()...)
 	}
 	return indicators
 }
@@ -1428,6 +1465,7 @@ func (m AppModel) createView() (_ AppModel, cmd tea.Cmd, err error) {
 	var scanDirs []string
 	var targetModel CommitTargetModel
 	var remoteURL dt.URL
+	var slm tealayout.StackLayoutModel
 
 	// Capture scan dirs for display
 	config := m.Config.(*gompkg.Config)
@@ -1467,8 +1505,9 @@ func (m AppModel) createView() (_ AppModel, cmd tea.Cmd, err error) {
 	targetModel.repoLabel = trimGitURL(string(remoteURL))
 	targetModel.repoShort = path.Base(targetModel.repoLabel)
 
-	// Initialize ViewStack with CommitTargetModel and breadcrumb styles
-	m.viewStack = NewViewStack(&targetModel, m.breadcrumbStyles())
+	// Initialize StackLayoutModel with CommitTargetModel and breadcrumb styles
+	slm = tealayout.NewStackLayoutModel(&targetModel, m.breadcrumbStyles())
+	m.viewStack = &slm
 
 	// Register keys for the initial view
 	m.registerViewKeys(&targetModel)

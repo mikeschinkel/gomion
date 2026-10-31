@@ -554,6 +554,9 @@ func (m BatchAssignmentTreeModel) getUnassignedFiles(batch *gompkg.CommitBatch) 
 				}
 			}
 		}
+		sort.Slice(files, func(i, j int) bool {
+			return files[i] < files[j]
+		})
 		return files
 	}
 

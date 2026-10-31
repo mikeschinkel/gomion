@@ -1,4 +1,4 @@
-package gomtui
+package gomtui_test
 
 import (
 	"log/slog"
@@ -7,6 +7,7 @@ import (
 
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
+	"github.com/mikeschinkel/gomion/gommod/gomtui"
 )
 
 // TestCommitFirstTreeBuilding tests that commit-first view groups files by commit
@@ -63,7 +64,7 @@ func TestCommitFirstTreeBuilding(t *testing.T) {
 	}
 
 	logger := slog.Default()
-	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil, DefaultGomionColors())
+	model := gomtui.NewBatchAssignmentTreeModel(review, files, 20, logger, nil, gomtui.DefaultGomionColors())
 
 	tree := model.Tree()
 	if tree == nil {
@@ -76,7 +77,7 @@ func TestCommitFirstTreeBuilding(t *testing.T) {
 	}
 
 	group1 := nodes[0]
-	if group1.Data().Kind != BANodeCommitGroup {
+	if group1.Data().Kind != gomtui.BANodeCommitGroup {
 		t.Error("Expected first node to be commit group")
 	}
 	if group1.Data().GroupID != 1 {
@@ -87,7 +88,7 @@ func TestCommitFirstTreeBuilding(t *testing.T) {
 	}
 
 	group2 := nodes[1]
-	if group2.Data().Kind != BANodeCommitGroup {
+	if group2.Data().Kind != gomtui.BANodeCommitGroup {
 		t.Error("Expected second node to be commit group")
 	}
 	if group2.Data().GroupID != 2 {
@@ -135,7 +136,7 @@ func TestSplitHunksAppearSeparately(t *testing.T) {
 
 	files := []dt.RelFilepath{"shared.go"}
 	logger := slog.Default()
-	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil, DefaultGomionColors())
+	model := gomtui.NewBatchAssignmentTreeModel(review, files, 20, logger, nil, gomtui.DefaultGomionColors())
 
 	tree := model.Tree()
 	nodes := tree.Nodes()
@@ -200,7 +201,7 @@ func TestSetFileBlocksRebuildsTree(t *testing.T) {
 
 	files := []dt.RelFilepath{"file.go"}
 	logger := slog.Default()
-	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil, DefaultGomionColors())
+	model := gomtui.NewBatchAssignmentTreeModel(review, files, 20, logger, nil, gomtui.DefaultGomionColors())
 
 	initialNodes := model.Tree().Nodes()
 	if len(initialNodes) == 0 {
@@ -216,7 +217,7 @@ func TestSetFileBlocksRebuildsTree(t *testing.T) {
 	}
 
 	// After rebuild, should still have commit groups
-	if rebuildNodes[0].Data().Kind != BANodeCommitGroup {
+	if rebuildNodes[0].Data().Kind != gomtui.BANodeCommitGroup {
 		t.Error("Expected commit group node after rebuild")
 	}
 }
@@ -253,7 +254,7 @@ func TestSelectedFile(t *testing.T) {
 
 	files := []dt.RelFilepath{"file.go"}
 	logger := slog.Default()
-	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil, DefaultGomionColors())
+	model := gomtui.NewBatchAssignmentTreeModel(review, files, 20, logger, nil, gomtui.DefaultGomionColors())
 
 	tree := model.Tree()
 	nodes := tree.Nodes()
@@ -263,7 +264,7 @@ func TestSelectedFile(t *testing.T) {
 
 	// In commit-first view, first node is a commit group
 	groupNode := nodes[0]
-	if groupNode.Data().Kind != BANodeCommitGroup {
+	if groupNode.Data().Kind != gomtui.BANodeCommitGroup {
 		t.Fatal("Expected first node to be commit group")
 	}
 
@@ -274,12 +275,11 @@ func TestSelectedFile(t *testing.T) {
 	}
 
 	fileNode := children[0]
-	if fileNode.Data().Kind != BANodeFile {
+	if fileNode.Data().Kind != gomtui.BANodeFile {
 		t.Fatal("Expected child to be file")
 	}
 
-	tree.SetFocusedNode(fileNode.ID())
-	model.model = model.model.SetFocusedNode(fileNode.ID())
+	model = model.SetFocusedNode(fileNode.ID())
 
 	selectedFile, ok := model.SelectedFile()
 	if !ok {
@@ -333,7 +333,7 @@ func TestCommitFirstTreeHasCorrectNodeTypes(t *testing.T) {
 	}
 
 	logger := slog.Default()
-	model := NewBatchAssignmentTreeModel(review, files, 20, logger, nil, DefaultGomionColors())
+	model := gomtui.NewBatchAssignmentTreeModel(review, files, 20, logger, nil, gomtui.DefaultGomionColors())
 
 	tree := model.Tree()
 	if tree == nil {
@@ -347,7 +347,7 @@ func TestCommitFirstTreeHasCorrectNodeTypes(t *testing.T) {
 
 	// Root should be commit group
 	groupNode := nodes[0]
-	if groupNode.Data().Kind != BANodeCommitGroup {
+	if groupNode.Data().Kind != gomtui.BANodeCommitGroup {
 		t.Errorf("Expected commit group node, got %v", groupNode.Data().Kind)
 	}
 
@@ -355,7 +355,7 @@ func TestCommitFirstTreeHasCorrectNodeTypes(t *testing.T) {
 	children := groupNode.Children()
 	for _, child := range children {
 		kind := child.Data().Kind
-		if kind != BANodeDirectory && kind != BANodeFile {
+		if kind != gomtui.BANodeDirectory && kind != gomtui.BANodeFile {
 			t.Errorf("Expected directory or file node, got %v", kind)
 		}
 	}

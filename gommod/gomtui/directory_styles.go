@@ -1,13 +1,13 @@
 package gomtui
 
 import (
-	"github.com/mikeschinkel/go-tealeaves/teautils"
+	"github.com/mikeschinkel/go-tealeaves/teacolor"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 )
 
-// renderThemedEnumValue renders a text value with a teautils.SemanticColor.
-func renderThemedEnumValue(text string, c teautils.SemanticColor) string {
+// renderThemedEnumValue renders a text value with a teacolor.SemanticColor.
+func renderThemedEnumValue(text string, c teacolor.SemanticColor) string {
 	return c.Render(text)
 }
 

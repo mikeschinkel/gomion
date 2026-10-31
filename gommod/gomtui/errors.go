@@ -17,11 +17,8 @@ var (
 	// ErrNoChangedFiles indicates no files have been changed
 	ErrNoChangedFiles = errors.New("no changed files")
 
-	// ErrViewStackEmpty indicates attempt to push to empty stack
-	ErrViewStackEmpty = errors.New("cannot push to empty stack - use NewViewStack instead")
-
-	// ErrViewStackUnderflow indicates attempt to pop with only one view remaining
-	ErrViewStackUnderflow = errors.New("cannot pop - only one view remains")
+	// ErrViewStackEmpty indicates the view stack has no views
+	ErrViewStackEmpty = errors.New("view stack empty")
 
 	// ErrSyntaxHighlight represents syntax highlighting errors
 	ErrSyntaxHighlight = errors.New("syntax highlight")

@@ -2,8 +2,8 @@ package gomtui
 
 import (
 	"charm.land/lipgloss/v2"
+	"github.com/mikeschinkel/go-tealeaves/teacolor"
 	"github.com/mikeschinkel/go-tealeaves/teautils"
-	"github.com/mikeschinkel/go-tealeaves/teautils/teacolor"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
 )
@@ -15,54 +15,54 @@ type GomionPalette = teautils.Palette[GomionColors]
 type GomionColors struct {
 	// Git change status
 
-	GitModified  teautils.SemanticColor
-	GitAdded     teautils.SemanticColor
-	GitDeleted   teautils.SemanticColor
-	GitUntracked teautils.SemanticColor
-	GitRenamed   teautils.SemanticColor
-	GitCopied    teautils.SemanticColor
+	GitModified  teacolor.SemanticColor
+	GitAdded     teacolor.SemanticColor
+	GitDeleted   teacolor.SemanticColor
+	GitUntracked teacolor.SemanticColor
+	GitRenamed   teacolor.SemanticColor
+	GitCopied    teacolor.SemanticColor
 
 	// File intent
 
-	IntentCommit      teautils.SemanticColor
-	IntentOmit        teautils.SemanticColor
-	IntentIgnore      teautils.SemanticColor
-	IntentExclude     teautils.SemanticColor
-	IntentMixed       teautils.SemanticColor
-	IntentUnspecified teautils.SemanticColor
+	IntentCommit      teacolor.SemanticColor
+	IntentOmit        teacolor.SemanticColor
+	IntentIgnore      teacolor.SemanticColor
+	IntentExclude     teacolor.SemanticColor
+	IntentMixed       teacolor.SemanticColor
+	IntentUnspecified teacolor.SemanticColor
 
 	// Staging state
 
-	StagingIndex    teautils.SemanticColor
-	StagingWorktree teautils.SemanticColor
-	StagingBoth     teautils.SemanticColor
-	StagingNone     teautils.SemanticColor
+	StagingIndex    teacolor.SemanticColor
+	StagingWorktree teacolor.SemanticColor
+	StagingBoth     teacolor.SemanticColor
+	StagingNone     teacolor.SemanticColor
 
 	// Commit group cycling palette (8 colors)
-	CommitGroupColors []teautils.SemanticColor
+	CommitGroupColors []teacolor.SemanticColor
 
 	// Breadcrumb navigation
 
-	BreadcrumbParent    teautils.SemanticColor
-	BreadcrumbCurrent   teautils.SemanticColor
-	BreadcrumbSeparator teautils.SemanticColor
-	BreadcrumbHover     teautils.SemanticColor
+	BreadcrumbParent    teacolor.SemanticColor
+	BreadcrumbCurrent   teacolor.SemanticColor
+	BreadcrumbSeparator teacolor.SemanticColor
+	BreadcrumbHover     teacolor.SemanticColor
 
 	// Batch assignment nodes
 
-	DirectoryNode teautils.SemanticColor
-	FileNode      teautils.SemanticColor
+	DirectoryNode teacolor.SemanticColor
+	FileNode      teacolor.SemanticColor
 
 	// Cell backgrounds
 
-	CellDarkBg teautils.SemanticColor
+	CellDarkBg teacolor.SemanticColor
 
 	Initialized bool
 }
 
 // DefaultGomionColors returns colors matching the current hardcoded values.
 func DefaultGomionColors() GomionColors {
-	sc := teautils.NewSemanticColor
+	sc := teacolor.NewSemanticColor
 	return GomionColors{
 		// Git change status
 
@@ -91,7 +91,7 @@ func DefaultGomionColors() GomionColors {
 
 		// Commit group cycling palette
 
-		CommitGroupColors: []teautils.SemanticColor{
+		CommitGroupColors: []teacolor.SemanticColor{
 			sc(teacolor.Coral),
 			sc(teacolor.SkyBlue),
 			sc(lipgloss.Color("#90EE90")), // Light green
@@ -123,7 +123,7 @@ func DefaultGomionColors() GomionColors {
 }
 
 // IntentColor returns the SemanticColor for a file intent.
-func (c GomionColors) IntentColor(d gomion.FileIntent) teautils.SemanticColor {
+func (c GomionColors) IntentColor(d gomion.FileIntent) teacolor.SemanticColor {
 	switch d {
 	case gomion.CommitIntent:
 		return c.IntentCommit
@@ -143,7 +143,7 @@ func (c GomionColors) IntentColor(d gomion.FileIntent) teautils.SemanticColor {
 }
 
 // StatusChangeColor returns the SemanticColor for a git status change type.
-func (c GomionColors) StatusChangeColor(ct gitutils.StatusChangeType) teautils.SemanticColor {
+func (c GomionColors) StatusChangeColor(ct gitutils.StatusChangeType) teacolor.SemanticColor {
 	switch ct {
 	case gitutils.ModifiedChangeType:
 		return c.GitModified
@@ -163,7 +163,7 @@ func (c GomionColors) StatusChangeColor(ct gitutils.StatusChangeType) teautils.S
 }
 
 // StagingColor returns the SemanticColor for a staging state.
-func (c GomionColors) StagingColor(s gitutils.Staging) teautils.SemanticColor {
+func (c GomionColors) StagingColor(s gitutils.Staging) teacolor.SemanticColor {
 	switch s {
 	case gitutils.IndexStaging:
 		return c.StagingIndex
@@ -179,6 +179,6 @@ func (c GomionColors) StagingColor(s gitutils.Staging) teautils.SemanticColor {
 }
 
 // CommitGroupColor returns a cycling SemanticColor for commit group ID.
-func (c GomionColors) CommitGroupColor(groupID int) teautils.SemanticColor {
+func (c GomionColors) CommitGroupColor(groupID int) teacolor.SemanticColor {
 	return c.CommitGroupColors[groupID%len(c.CommitGroupColors)]
 }

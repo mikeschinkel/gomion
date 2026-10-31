@@ -3,16 +3,17 @@ package gomtui
 import (
 	"context"
 	"fmt"
-	"image/color"
 	"log/slog"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
+	lipgloss "charm.land/lipgloss/v2"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-tealeaves/teacrumbs"
+	"github.com/mikeschinkel/go-tealeaves/tealayout"
+	"github.com/mikeschinkel/go-tealeaves/teapane"
 	"github.com/mikeschinkel/go-tealeaves/teaguide"
 	"github.com/mikeschinkel/go-tealeaves/teastatus"
 	"github.com/mikeschinkel/go-tealeaves/teatree"
@@ -43,6 +44,11 @@ type CommitTargetModel struct {
 	width  int
 	height int
 
+	// Layout
+	layout      *tealayout.TreeContentLayout[*drillDownAdapter, *teapane.ScrollPane]
+	treeAdapter *drillDownAdapter
+	rightPane   *teapane.ScrollPane
+
 	// State
 	root     *teatree.Node[gompkg.GomionNodeData] // Root of dependency tree
 	selected *teatree.Node[gompkg.GomionNodeData] // Currently selected node
@@ -51,10 +57,6 @@ type CommitTargetModel struct {
 	// Module status cache — keyed by "repoRoot::modulePath"
 	statusCache     map[string]*moduleStatus
 	lastSelectedKey string // Track selection changes to trigger status loading
-
-	// Right pane focus and scrolling
-	focusRight   bool // True when right pane has focus
-	scrollOffset int  // Scroll position in right pane content
 
 	// Breadcrumb fields (set during createView)
 	repoLabel string // Trimmed remote URL (e.g., "github.com:mikeschinkel/gomion")
@@ -111,7 +113,6 @@ func (m CommitTargetModel) Initialize(config *gompkg.Config) (CommitTargetModel,
 	var metadata map[*teatree.Node[gompkg.GomionNodeData]]*gompkg.NodeMeta
 	var selector teatree.DrillDownSelectorFunc[gompkg.GomionNodeData]
 	var contentHeight int
-	var leftWidth int
 
 	// Build dependency tree
 	buildArgs := &gompkg.BuildDependencyTreeArgs{
@@ -145,11 +146,29 @@ func (m CommitTargetModel) Initialize(config *gompkg.Config) (CommitTargetModel,
 		goto end
 	}
 
-	// Set initial dimensions (calculate based on content)
-	contentHeight = m.height - 2 // breadcrumb + footer
-	leftWidth = m.calculateLeftPaneWidth()
-	m.pathViewer.Width = leftWidth
-	m.pathViewer.Height = contentHeight
+	// Create layout adapter for the tree (left pane)
+	m.treeAdapter = &drillDownAdapter{
+		model:       &m.pathViewer,
+		borderColor: m.palette.System.Border,
+		focusColor:  m.palette.System.FocusBorder,
+	}
+
+	// Create right pane with scroll support
+	m.rightPane = teapane.NewScrollPane(teapane.BorderStyle{
+		Border:       lipgloss.RoundedBorder(),
+		Color:        m.palette.System.Border,
+		FocusedColor: m.palette.System.FocusBorder,
+		PaddingH:     1,
+	}, func(w, h, offset int) string {
+		return m.renderModuleInfoScrolled(w, h, offset)
+	})
+
+	// Create TreeContentLayout (Fit tree on left, Flex content on right)
+	m.layout = tealayout.NewTreeContentLayout(m.treeAdapter, m.rightPane)
+
+	// Set initial dimensions
+	contentHeight = m.height - ViewChromeLines
+	m.layout.SetSize(m.width, contentHeight)
 
 end:
 	return m, err
@@ -211,12 +230,14 @@ func (m CommitTargetModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 
 		case key.Matches(msg, m.Keys.TogglePane):
-			m.focusRight = !m.focusRight
+			if m.layout != nil {
+				m.layout.ToggleFocus()
+			}
 			return m, nil
 
 		case key.Matches(msg, m.Keys.Select):
 			// If right pane is focused, ignore enter (no drill-down from info pane)
-			if m.focusRight {
+			if m.layout != nil && m.layout.ContentFocused() {
 				return m, nil
 			}
 
@@ -279,14 +300,14 @@ func (m CommitTargetModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	// When right pane is focused, handle scroll keys directly
-	if m.focusRight {
+	if m.layout != nil && m.layout.ContentFocused() {
 		if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
 			switch keyMsg.String() {
 			case "up", "k":
-				m = m.scrollUp()
+				m.rightPane.ScrollUp()
 				return m, nil
 			case "down", "j":
-				m = m.scrollDown()
+				m.rightPane.ScrollDown()
 				return m, nil
 			}
 		}
@@ -332,7 +353,9 @@ func (m CommitTargetModel) checkSelectionChanged() (CommitTargetModel, tea.Cmd) 
 		return m, nil
 	}
 	m.lastSelectedKey = cacheKey
-	m.scrollOffset = 0 // Reset scroll when selection changes
+	if m.rightPane != nil {
+		m.rightPane.SetTotalLines(0) // Reset scroll when selection changes
+	}
 
 	// Check if already cached
 	if _, cached := m.statusCache[cacheKey]; cached {
@@ -356,43 +379,6 @@ func (m CommitTargetModel) checkSelectionChanged() (CommitTargetModel, tea.Cmd) 
 	companions := m.extractCompanionDirs(node)
 
 	return m, loadModuleStatusCmd(m.context, repo, dt.RelDirPath(modulePath), companions)
-}
-
-// calculateLeftPaneWidth determines the width needed for the left pane
-// based on the longest line in the path viewer.
-//
-// Width = max content line width + border chrome (2 for RoundedBorder).
-// Content lines are measured to match DrillDownModel.View() format exactly:
-//
-//	Prompt:    " <prompt>"                → 1 + len(prompt)
-//	Path item: " ▶ <name> " or "   <name> " → 4 + len(name)
-func (m CommitTargetModel) calculateLeftPaneWidth() int {
-	var maxLen int
-	var lineLen int
-	var node *teatree.Node[gompkg.GomionNodeData]
-	var promptLen int
-
-	// Check prompt length: View() renders as " " + prompt
-	if m.pathViewer.Prompt != "" {
-		promptLen = 1 + len(m.pathViewer.Prompt)
-		if promptLen > maxLen {
-			maxLen = promptLen
-		}
-	}
-
-	// Check each path item (prefix + name)
-	// View() renders as: fmt.Sprintf(" %s%s ", prefix, name)
-	// where prefix is "▶ " (2 display cols) or "  " (2 cols)
-	// Total: 1 + 2 + len(name) + 1 = 4 + len(name)
-	for _, node = range m.pathViewer.Path {
-		lineLen = 4 + len(node.Name())
-		if lineLen > maxLen {
-			maxLen = lineLen
-		}
-	}
-
-	// Add border chrome only (RoundedBorder = 2 columns, no padding)
-	return maxLen + m.pathViewer.BorderStyle.GetHorizontalBorderSize()
 }
 
 // CanView implements StackViewer
@@ -477,122 +463,63 @@ end:
 	return indicators
 }
 
-// scrollUp scrolls the right pane content up
-func (m CommitTargetModel) scrollUp() CommitTargetModel {
-	if m.scrollOffset > 0 {
-		m.scrollOffset--
-	}
-	return m
-}
-
-// scrollDown scrolls the right pane content down
-func (m CommitTargetModel) scrollDown() CommitTargetModel {
-	m.scrollOffset++
-	return m
-}
 
 // View implements tea.Model
-func (m CommitTargetModel) View() tea.View {
-	var sb strings.Builder
-	var leftPane string
-	var rightPane string
-	var rightPaneContent string
-	var body, footer string
+func (m CommitTargetModel) View() (v tea.View) {
+	var rendered string
+	var err error
 	var contentHeight int
-	var leftWidth int
-	var rightWidth int
-	var actualLeftWidth int
-	var leftBorderColor color.Color
-	var rightBorderColor color.Color
 
-	// Calculate dimensions (breadcrumb takes 1 line, footer takes 1 line)
-	contentHeight = m.height - 2
-
-	// Calculate left pane width for the DrillDownModel's internal layout.
-	leftWidth = m.calculateLeftPaneWidth()
-
-	// Border colors based on focus
-	leftBorderColor = m.palette.System.Border
-	rightBorderColor = m.palette.System.Border
-	if m.focusRight {
-		rightBorderColor = m.palette.System.FocusBorder
-	} else {
-		leftBorderColor = m.palette.System.FocusBorder
+	if m.layout == nil {
+		v = tea.NewView("Initializing...")
+		goto end
 	}
 
-	// Update pathViewer dimensions with calculated width
-	m.pathViewer.Width = leftWidth
-	m.pathViewer.Height = contentHeight
-	m.pathViewer.BorderStyle = m.pathViewer.BorderStyle.
-		BorderForeground(leftBorderColor)
+	// Sync adapter with current model state (value-copy safety)
+	m.treeAdapter.model = &m.pathViewer
 
-	// Left pane: DrillDownModel (already has its own dimensions set)
-	leftPane = m.pathViewer.View().Content
+	// Set layout dimensions (breadcrumb + footer + spacing = ViewChromeLines)
+	contentHeight = m.height - ViewChromeLines
+	m.layout.SetSize(m.width, contentHeight)
+	m.layout.MarkDirty()
 
-	// Compute right pane width from the ACTUAL rendered left pane width.
-	// v2: Width() = total rendered width (borders + padding + content).
-	// Measuring the rendered output ensures the layout is self-consistent.
-	actualLeftWidth = lipgloss.Width(leftPane)
-	// v2: Width(rightWidth) = total rendered = rightWidth. No extra subtraction.
-	rightWidth = m.width - actualLeftWidth
-
-	// Guard: Ensure rightWidth is reasonable
-	if rightWidth < 10 {
-		// Terminal too narrow - just show left pane
-		return m.pathViewer.View()
+	rendered, err = m.layout.Render()
+	if err != nil {
+		v = tea.NewView(fmt.Sprintf("Layout error: %v", err))
+		goto end
 	}
 
-	// Right pane: module info with border and padding
-	// v2: content area = Width - borders(2) - padding(2) = rightWidth - 4.
-	rightPaneContent = m.renderModuleInfo(rightWidth - 4)
+	v = tea.NewView(rendered)
 
-	// Apply scroll offset and truncate to fit within available height.
-	// lipgloss Height() pads short content but does NOT truncate tall content,
-	// so we must handle both scrolling and truncation manually.
-	{
-		maxLines := contentHeight - 2 // -2 for top/bottom border
-		lines := strings.Split(rightPaneContent, "\n")
+end:
+	return v
+}
 
-		// Clamp scroll offset
-		maxScroll := len(lines) - maxLines
-		if maxScroll < 0 {
-			maxScroll = 0
-		}
-		if m.scrollOffset > maxScroll {
-			m.scrollOffset = maxScroll
-		}
+// renderModuleInfoScrolled renders module info with scroll offset applied.
+// Used as the ScrollContentFunc for the right pane.
+func (m CommitTargetModel) renderModuleInfoScrolled(width, height, offset int) string {
+	var truncated string
 
-		// Apply scroll offset
-		if m.scrollOffset > 0 && m.scrollOffset < len(lines) {
-			lines = lines[m.scrollOffset:]
-		}
+	content := m.renderModuleInfo(width)
+	lines := strings.Split(content, "\n")
 
-		// Truncate to fit
-		if len(lines) > maxLines {
-			lines = lines[:maxLines]
-		}
-		rightPaneContent = strings.Join(lines, "\n")
+	// Update total lines for scroll clamping
+	if m.rightPane != nil {
+		m.rightPane.SetTotalLines(len(lines))
 	}
 
-	rightPane = lipgloss.NewStyle().
-		BorderStyle(lipgloss.RoundedBorder()).
-		BorderForeground(rightBorderColor).
-		Width(rightWidth).
-		Height(contentHeight).
-		Padding(0, 1). // 1 column padding left and right
-		Render(rightPaneContent)
+	// Apply scroll offset
+	if offset > 0 && offset < len(lines) {
+		lines = lines[offset:]
+	}
 
-	// Combine panes horizontally
-	body = lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane)
+	// Truncate to fit
+	if len(lines) > height {
+		lines = lines[:height]
+	}
 
-	// Footer - Status bar is now handled by AppModel
-	footer = ""
-
-	// Assemble view (no trailing newline - AppModel adds status bar)
-	sb.WriteString(body)
-	sb.WriteString(footer)
-
-	return tea.NewView(sb.String())
+	truncated = strings.Join(lines, "\n")
+	return truncated
 }
 
 // renderModuleInfo renders the right pane showing module metadata and status.
@@ -918,6 +845,12 @@ func (m CommitTargetModel) OnEnter() tea.Cmd {
 }
 
 // OnExit implements StackViewer
+// SetSize implements tealayout.StackView.
+func (m *CommitTargetModel) SetSize(width, height int) {
+	m.width = width
+	m.height = height
+}
+
 func (m CommitTargetModel) OnExit() tea.Cmd {
 	return nil
 }
@@ -1073,15 +1006,6 @@ end:
 	return viewer, err
 }
 
-// ContentHeight implements StackViewer
-func (m CommitTargetModel) ContentHeight() int {
-	return m.height
-}
-
-// ContentWidth implements StackViewer
-func (m CommitTargetModel) ContentWidth() int {
-	return m.width
-}
 
 //goland:noinspection GoUnusedConst
 
