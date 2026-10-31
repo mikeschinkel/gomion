@@ -1,0 +1,1 @@
+2026-10-31: The LatestTag fix is now made in go-gitutil's copy of the git utilities, not in gomion's in-tree gitutils. Once it lands and go-gitutil is tagged, this task takes that fix: either by importing go-gitutil for Repo.LatestTag or by bringing gomion's copy in line with it. The tagging view's handling of nested modules (gomtui) remains this task's own work.
