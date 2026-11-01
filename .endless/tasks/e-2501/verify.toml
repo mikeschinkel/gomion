@@ -91,3 +91,8 @@ equals = ""
 name = "PLAN.md is unchanged from main"
 sh   = "git diff --name-only main -- PLAN.md"
 equals = ""
+
+[[check]]
+name = "every module is gofmt-clean"
+sh   = "gofmt -l cmd gommod test | grep -v '/\\.' || true"
+equals = ""
