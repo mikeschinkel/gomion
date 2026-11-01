@@ -1,0 +1,1 @@
+The RegisterCommand call-site changes and the Initialize error check were made inside E-2501 at the user's request, and land with it.
