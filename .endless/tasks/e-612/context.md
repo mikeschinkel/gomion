@@ -1,0 +1,1 @@
+Filed 2026-04-16 under the TUI testing rollout (E-605), when the BatchAssignment golden test failed intermittently: getUnassignedFiles collected paths from a map, so their order varied between runs. The fix was written then but sat uncommitted on main until E-2501 landed it on 2026-11-01 (703d471). This task now records and proves it under the current process.
