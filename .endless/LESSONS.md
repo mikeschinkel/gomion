@@ -32,3 +32,7 @@ Work that would change another Endless project's repo is filed as a task in that
 ### [2026-11-01] Write verify suites as verify.toml, not verify.sh
 Write Endless verification suites as .endless/tasks/e-NNNN/verify.toml ([[check]] entries). Don't write verify.sh. Why: on 2026-10-28, during E-2454 (go-pkgs CI/Release workflows), Mike said verify.sh is deprecated and verify.toml should be used for all future Endless verifications. The E-2454 spawn prompt still told the session to write verify.sh, and 'endless guide orchestration' still listed verify.sh as an equal alternative, so both of those sources were out of date. How to apply: follow this even when a spawn prompt or guide text names verify.sh. The handoff command is still 'esu && endless task verify E-NNNN'.
 - **Project**: gomion
+
+### [2026-11-01] lipgloss v2 Width/Height include borders and padding
+Established 2026-03-18. In lipgloss v2, Width(w) and Height(h) are the TOTAL rendered size INCLUDING borders AND padding. Content area = Width - horizontalBorders - horizontalPadding. This differs from v1, where Width excluded borders. Verified in lipgloss v2 source (style.go lines 407-408: width -= horizontalBorderSize). Text wraps at Width - borders - padding (line 413: wrapAt := width - leftPadding - rightPadding). Common mistake: Width(contentWidth + padding) should be Width(contentWidth + padding + borders). With RoundedBorder + Padding(1): Width(content + 4) (borders=2 + padding=2).
+- **Project**: gomion
