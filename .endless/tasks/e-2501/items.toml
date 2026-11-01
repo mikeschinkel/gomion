@@ -62,3 +62,8 @@ statement = "Every module's go.mod says go 1.27, so the encoding/json v2 code in
 id = "P12"
 kind = "deliverable"
 statement = "gomcmds calls cliutil.RegisterCommand without checking a result, and gommod.Initialize returns cliutil.Initialize's error (E-2377 and E-2290's fix, folded in)"
+
+[[item]]
+id = "P13"
+kind = "deliverable"
+statement = "gitutils finds .git/info through git, so gomion works in worktrees and submodules, and OpenRepo succeeds on a branch with no upstream"
