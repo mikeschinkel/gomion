@@ -1,0 +1,1 @@
+2026-10-31: This task's code was never committed. It sat in main's uncommitted working tree until E-2501 parked it and committed it on task/2501 (a sort of the BatchAssignment files in gommod/gomtui, in the commit moving gomtui onto tealayout). Confirm this task after E-2501 lands.
