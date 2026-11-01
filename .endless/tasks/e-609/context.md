@@ -1,0 +1,1 @@
+Filed 2026-04-16 under the TUI testing rollout (E-605) after drilling down and back up left gomion stuck on 'Loading...'. E-2501 also fixed that bug (b5ed4b8) so the e2e test passes. The code was written then but sat uncommitted on main until E-2501 landed it on 2026-11-01 (8d728ab). This task now records and proves it under the current process.
