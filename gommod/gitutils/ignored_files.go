@@ -91,8 +91,14 @@ end:
 // Patterns should be repo-root-relative paths (e.g., ".idea/", ".vscode/").
 func AppendToGitExclude(repoRoot dt.DirPath, patterns []string) (err error) {
 	var excludePath dt.Filepath
+	var infoDir dt.DirPath
 
-	excludePath = dt.FilepathJoin(repoRoot, ".git/info/exclude")
+	infoDir, err = InfoDir(context.Background(), repoRoot)
+	if err != nil {
+		err = NewErr(ErrAppendToGitExclude, err)
+		goto end
+	}
+	excludePath = dt.FilepathJoin(infoDir, "exclude")
 	err = appendPatternsToFile(excludePath, patterns)
 	if err != nil {
 		err = NewErr(ErrAppendToGitExclude, err,
