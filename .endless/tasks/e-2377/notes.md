@@ -1,0 +1,1 @@
+2026-10-31: Done inside E-2501 at the user's request: gomcmds' init() functions call cliutil.RegisterCommand bare, and gommod.Initialize tests cliutil.Initialize's error. gomion --help lists every command. Lands with E-2501.
