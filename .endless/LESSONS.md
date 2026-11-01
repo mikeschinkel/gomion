@@ -72,3 +72,7 @@ Extracted to go-tealeaves 2026-02-23. Location: go-tealeaves/teastatus/ (importe
 ### [2026-11-01] gomtui and gomcmds are thin layers over gompkg
 Established 2026-03-02. gomtui and gomcmds are thin presentation layers over gompkg. Reason 1: CLI automation; all TUI functionality must be accessible via CLI for LLM/AI agents. Reason 2: a tmux-style command layer needs all functionality in gompkg. Hard line: gomtui must NOT call any functions/methods from gitutils or goutils. Case-by-case: gomtui may reference gitutils/goutils data types (structs, enums) for display. gomtui must NOT import gomcfg; config loading goes through gompkg.
 - **Project**: gomion
+
+### [2026-11-01] go-tealeaves v0.3.0 restructure plan
+Planned 2026-03-02. Package renames: teadd→teadrpdwn, teadep→teadepview, teatextsel→teatxtsnip. Constructor renames: New()→NewGridModel(), NewModel()→NewDropdownModel(), etc. New teadiffr package for diff rendering. Theming system: teacolor, Palette, Theme, WithTheme(). Code audit: doterr, ClearPath, godoc, stability annotations. This gates gomion work: update imports once after v0.3.0, not before.
+- **Project**: gomion
