@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Belongs to E-2501's verify suite. DO NOT EDIT unless you ARE E-2501.
 #
-# Runs `go test` in one of gomion's modules from this worktree.
+# Runs a go command in one of gomion's modules from this worktree.
 #
-# A worktree sits under the main checkout, so plain `go test` picks up
+# A worktree sits under the main checkout, so plain `go` picks up
 # main's go.work and either tests main's modules or refuses the worktree's.
 # The modules' relative replace paths (../../go-pkgs/...) also resolve
 # against the worktree's depth, not main's. So this writes a throwaway
 # go.work that uses the worktree's modules and points every replace at the
 # directory the main checkout's relative paths reach.
 #
-# Usage: gotest.sh <module-dir> [go test args...]
+# Usage: go.sh <module-dir> <go subcommand> [args...]
 set -euo pipefail
 
 mod="$1"; shift
@@ -20,7 +20,7 @@ work="$(mktemp -d)/go.work"
 mods=(cmd/color-viewer cmd/gomion gommod test)
 
 {
-  echo "go 1.25.7"
+  echo "go 1.27"
   echo "use ("
   for m in "${mods[@]}"; do echo "  $wt/$m"; done
   echo ")"
@@ -31,4 +31,4 @@ mods=(cmd/color-viewer cmd/gomion gommod test)
 } > "$work"
 
 cd "$wt/$mod"
-GOWORK="$work" go test -count=1 "$@"
+GOWORK="$work" go "$@"

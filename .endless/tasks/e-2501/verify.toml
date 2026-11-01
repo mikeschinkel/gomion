@@ -3,9 +3,9 @@
 #
 # DO NOT EDIT unless you ARE E-2501.
 #
-# The go tests run through gotest.sh, beside this file, rather than a
-# gotest runner: from a worktree, plain `go test` picks up main's go.work.
-# gotest.sh explains.
+# The go commands run through go.sh, beside this file, rather than a
+# gotest runner: from a worktree, plain `go` picks up main's go.work.
+# go.sh explains.
 
 schema = 1
 task   = "E-2501"
@@ -14,7 +14,7 @@ task   = "E-2501"
 # did not on main) and its unit tests pass.
 [[check]]
 name = "gomtui unit tests"
-sh   = "\"$ENDLESS_VERIFY_DIR/gotest.sh\" gommod ./gomtui/"
+sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" gommod test -count=1 ./gomtui/"
 
 # The TUI suite in test/: golden renders at 80x24 and 120x40, teatest flows,
 # and the commit-target status test moved from gomtui. The e2e tests sit
@@ -22,7 +22,18 @@ sh   = "\"$ENDLESS_VERIFY_DIR/gotest.sh\" gommod ./gomtui/"
 # go-cliutil's RegisterCommand change breaks on main too.
 [[check]]
 name = "test module: golden and teatest suites"
-sh   = "\"$ENDLESS_VERIFY_DIR/gotest.sh\" test ./..."
+sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" test test -count=1 ./..."
+
+# Every module says go 1.27, so vet accepts the encoding/json v2 code in
+# gitutils, gomcfg and gompkg under Go 1.27 (it refused it at go 1.25).
+[[check]]
+name = "vet accepts the json v2 packages"
+sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" gommod vet ./gitutils/ ./gomcfg/ ./gompkg/"
+
+[[check]]
+name = "every module's go.mod says go 1.27"
+sh   = "grep -h '^go ' cmd/color-viewer/go.mod cmd/gomion/go.mod gommod/go.mod test/go.mod | sort -u"
+equals = "go 1.27"
 
 [[check]]
 name = "make test-update regenerates goldens only in test/"
