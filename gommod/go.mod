@@ -1,6 +1,6 @@
 module github.com/mikeschinkel/gomion/gommod
 
-go 1.25.7
+go 1.27
 
 require (
 	charm.land/bubbles/v2 v2.0.0

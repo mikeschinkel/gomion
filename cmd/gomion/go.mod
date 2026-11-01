@@ -1,6 +1,6 @@
 module github.com/mikeschinkel/gomion/cli
 
-go 1.25.5
+go 1.27
 
 require github.com/mikeschinkel/gomion/gommod v0.1.0
 

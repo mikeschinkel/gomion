@@ -1,6 +1,6 @@
 module test
 
-go 1.25.7
+go 1.27
 
 replace github.com/mikeschinkel/gomion/gommod => ../gommod
 
