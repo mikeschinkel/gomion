@@ -80,3 +80,7 @@ Planned 2026-03-02. Package renames: teadd→teadrpdwn, teadep→teadepview, tea
 ### [2026-11-01] Check go-tealeaves before writing custom UI
 Established 2026-03-13. Before writing ANY modal, dialog, list or selector in gomtui, check go-tealeaves first. teamodal has ConfirmModel (OK/YesNo), ChoiceModel (2-5 options with hotkeys), ListModel[T] (scrollable CRUD list), ProgressModal. teautils has rendering helpers, theming, palette, RenderCenteredLine, ApplyBoxBorder, CenterModal. Only write custom code for genuinely novel patterns not covered by existing components. If cloning an existing gomtui modal as a template, STILL check whether that template should have been using teamodal.
 - **Project**: gomion
+
+### [2026-11-01] filepath.Rel returns . for identical paths
+2026-03-17. filepath.Rel("/foo", "/foo") returns ".", NOT "". When checking whether a module is at the repo root, ALWAYS check BOTH == "" AND == ".". This was the root cause of the go-dt tree bug: "." bypassed the exclusion-pathspec branch, counting submodule commits as root commits. Any path comparison against "" to detect 'same directory' must also check ".".
+- **Project**: gomion
