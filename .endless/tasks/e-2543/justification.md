@@ -1,0 +1,1 @@
+Mike raised it in E-2534: a general-purpose tool cannot hardcode Go 1.27 or impose one test.yml and release.yml, and the shape of the answer (config, flags, template overrides, opt-out) needs his call before any code
