@@ -96,3 +96,7 @@ Established 2026-03-19. v2 moved mouse tracking from program options to the View
 ### [2026-11-01] ModuleScope decides which module owns a path
 Established 2026-03-17. gompkg/module_scope.go is the single source of truth for 'does path P belong to module M?'. Use FSScopeSource (filesystem walk) for dirty checks; GraphScopeSource misses physical submodules not in the dependency graph. CommitsSinceTag pathspecs need BOTH a positive pathspec AND :! exclusions for nested submodules.
 - **Project**: gomion
+
+### [2026-11-01] Check task show --plan after a plan update from a worktree
+On 2026-10-28 (E-2454), 'endless task update E-2454 --plan-file …' run from the worktree printed '✓ Wrote plan' and committed the plan.md mirror on main, then failed with 'Not in a registered project directory'. The database plan stayed the old placeholder. I asked Mike to approve the plan without noticing, and he caught that the stored plan was still the placeholder. --items-file from the worktree did work. Running the same command from gomion's main checkout stored the plan. Why: a success line followed by an error is easy to misread as success, and Mike reviews the stored plan, not my local file. How to apply: after any plan/items update, confirm with 'endless task show <id> --plan' before asking for approval. If the update errors, retry it from the main checkout directory.
+- **Project**: gomion
