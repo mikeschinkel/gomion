@@ -14,9 +14,9 @@ import (
 // CommitPlanService manages CommitPlan instances as a registry/service.
 // Ensures only ONE instance per repo exists in memory, shared across all viewers.
 type CommitPlanService struct {
-	plans   map[dt.DirPath]*gompkg.CommitPlan // Registry: one instance per repo
-	ctx     context.Context
-	logger  *slog.Logger
+	plans  map[dt.DirPath]*gompkg.CommitPlan // Registry: one instance per repo
+	ctx    context.Context
+	logger *slog.Logger
 }
 
 // NewCommitPlanService creates a new CommitPlanService

@@ -106,7 +106,6 @@ end:
 	return moduleDir, err
 }
 
-
 // parseGoMod reads and parses a go.mod file
 func parseGoMod(goModPath dt.Filepath) (mf *modfile.File, err error) {
 	var content []byte

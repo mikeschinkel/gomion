@@ -56,7 +56,6 @@ func determineModuleKind(relDir dt.PathSegments) ModuleKind {
 	return LibModuleKind
 }
 
-
 // determineVersioned determines if a module should be versioned based on its kind
 func determineVersioned(kind ModuleKind) bool {
 	// Test modules are not versioned

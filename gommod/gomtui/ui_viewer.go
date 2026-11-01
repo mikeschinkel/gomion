@@ -101,9 +101,9 @@ type DrillDownArgs struct {
 	Width       int
 	Height      int
 	CommitScope gomion.CommitScope
-	UserRepo    *gitutils.Repo         // Current user repo
-	CommitPlans *CommitPlanService     // Service for getting CommitPlan instances
-	Palette     GomionPalette          // System + app color palette
-	Theme       teautils.Theme         // Derived UI theme
-	KeyRegistry *teautils.KeyRegistry  // Shared key registry for status bar/guide derivation
+	UserRepo    *gitutils.Repo        // Current user repo
+	CommitPlans *CommitPlanService    // Service for getting CommitPlan instances
+	Palette     GomionPalette         // System + app color palette
+	Theme       teautils.Theme        // Derived UI theme
+	KeyRegistry *teautils.KeyRegistry // Shared key registry for status bar/guide derivation
 }

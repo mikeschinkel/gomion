@@ -18,11 +18,11 @@ type AnalysisResult interface {
 type FindingType string
 
 const (
-	FindingUnspecified              FindingType = ""
-	FindingBreaking                 FindingType = "breaking"
-	FindingLikelyCompatible         FindingType = "likely-compatible" // NEVER claim absolute "compatible"
-	FindingMaybeCompatible          FindingType = "maybe-compatible"
-	FindingUnknown                  FindingType = "unknown"
-	FindingNoChanges                FindingType = "no-changes"
-	FindingUserReviewedNonBreaking  FindingType = "user-reviewed-non-breaking"
+	FindingUnspecified             FindingType = ""
+	FindingBreaking                FindingType = "breaking"
+	FindingLikelyCompatible        FindingType = "likely-compatible" // NEVER claim absolute "compatible"
+	FindingMaybeCompatible         FindingType = "maybe-compatible"
+	FindingUnknown                 FindingType = "unknown"
+	FindingNoChanges               FindingType = "no-changes"
+	FindingUserReviewedNonBreaking FindingType = "user-reviewed-non-breaking"
 )

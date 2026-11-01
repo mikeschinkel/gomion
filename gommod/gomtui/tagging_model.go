@@ -150,10 +150,10 @@ type TaggingModelArgs struct {
 	ModulePath  dt.RelDirPath
 	Width       int
 	Height      int
-	CommitPlan  *gompkg.CommitPlan     // Commit plan for annotation persistence
-	Palette     GomionPalette          // System + app color palette
-	Theme       teautils.Theme         // Derived UI theme
-	KeyRegistry *teautils.KeyRegistry  // Shared key registry for guide data derivation
+	CommitPlan  *gompkg.CommitPlan    // Commit plan for annotation persistence
+	Palette     GomionPalette         // System + app color palette
+	Theme       teautils.Theme        // Derived UI theme
+	KeyRegistry *teautils.KeyRegistry // Shared key registry for guide data derivation
 }
 
 // Ensure TaggingModel implements StackViewer and GuideDataProvider
@@ -1708,7 +1708,6 @@ end:
 	return result
 }
 
-
 // renderRightPane renders the right pane based on effective layout mode.
 // Split mode uses a connected separator (├──┤) between metadata and diff.
 func (m TaggingModel) renderRightPane(width, height int) string {
@@ -1831,7 +1830,6 @@ func (m TaggingModel) renderRightPaneSplit(width, height int) string {
 
 	return strings.Join(metaLines, "\n") + "\n" + separator + "\n" + strings.Join(diffLines, "\n")
 }
-
 
 // updateContextContent updates the right pane based on the focused node.
 // Sets both metadataContent (upper-right) and diffViewport (lower-right).
@@ -2742,7 +2740,6 @@ func (m TaggingModel) StatusIndicators() []teastatus.StatusIndicator {
 
 	return indicators
 }
-
 
 // BuildGuideData returns context-aware workflow guidance for the tagging view.
 func (m TaggingModel) BuildGuideData() (data teaguide.GuideData) {

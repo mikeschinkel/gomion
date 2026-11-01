@@ -8,14 +8,14 @@ import (
 
 // taggingDataLoadedMsg is sent when async data loading completes on OnEnter
 type taggingDataLoadedMsg struct {
-	BaselineTag    string                       // Latest semver tag for this module
+	BaselineTag    string                        // Latest semver tag for this module
 	Commits        []gitutils.CommitLogEntry     // Commits since baseline tag
 	Tags           []string                      // All tags for this module
 	DiffStats      []gitutils.DiffStatEntry      // Aggregate file stats for baseline..HEAD
 	VersionSugg    goutils.VersionSuggestions    // Suggested next versions
 	CommitFindings goutils.CommitMessageFindings // Findings from commit message analysis
 	UnifiedFinding goutils.FindingType           // Unified finding across all signals
-	Companions     []companionData              // Companion module data (tags, commits, dirty)
+	Companions     []companionData               // Companion module data (tags, commits, dirty)
 	SubDirs        []dt.PathSegments             // Submodule dirs for path exclusion
 	Err            error                         // Error from data loading (if any)
 }

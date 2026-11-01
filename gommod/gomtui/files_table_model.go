@@ -117,13 +117,13 @@ func NewFilesTableModel(args FilesTableModelArgs) FilesTableModel {
 		WithRows(rows).
 		WithDataRowCount(len(args.Files)).
 		WithFocused(true).
-		WithColCursorMode(true).           // Enable cell cursor mode (left/right navigate cells, not pages)
+		WithColCursorMode(true).            // Enable cell cursor mode (left/right navigate cells, not pages)
 		WithFooterVisibility(false).        // Hide "1/1" pagination footer
 		WithHorizontalFreezeColumnCount(1). // Freeze first column (#) when scrolling
 		WithHeaderStyle(args.Theme.Grid.HeaderStyle).
-		WithSelectableRows(false).                     // We don't need checkboxes, just highlighting
-		WithHighlightStyle(noHighlightStyle).          // Disable built-in row highlighting - we handle it per-cell
-		WithColCursorStyle(lipgloss.NewStyle()).        // Disable built-in col cursor highlighting - we handle it per-cell
+		WithSelectableRows(false).               // We don't need checkboxes, just highlighting
+		WithHighlightStyle(noHighlightStyle).    // Disable built-in row highlighting - we handle it per-cell
+		WithColCursorStyle(lipgloss.NewStyle()). // Disable built-in col cursor highlighting - we handle it per-cell
 		WithBorder(teagrid.BorderRounded()).
 		WithBaseStyle(args.Theme.Grid.BaseStyle).
 		WithSize(args.Width, args.Height) // Must be last: sets viewport, computes pageSize, clamps cursors
@@ -311,13 +311,13 @@ func buildTableColumns(files []*teatree.File, availableWidth int) []teagrid.Colu
 
 	// Fixed column widths (everything except filename and flex flags)
 	const (
-		colWidthRowNum   = 5
-		colWidthIntent   = 8
-		colWidthChange   = 11
-		colWidthSize     = 12
-		colWidthModified = 21
-		colWidthPerms    = 11
-		colWidthMode     = 6
+		colWidthRowNum    = 5
+		colWidthIntent    = 8
+		colWidthChange    = 11
+		colWidthSize      = 12
+		colWidthModified  = 21
+		colWidthPerms     = 11
+		colWidthMode      = 6
 		colWidthFlagsFlex = 1
 		borderCount       = 10 // 9 columns + 1 = 10 border chars
 	)

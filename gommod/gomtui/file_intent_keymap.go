@@ -11,14 +11,14 @@ import (
 // FileIntentKeyMap defines the key bindings for the FileIntent view
 type FileIntentKeyMap struct {
 	// Navigation & Control
-	Back          key.Binding // esc - go back to previous view
-	Save          key.Binding // ctrl+s - manual save
-	TogglePane    key.Binding // tab - switch between left/right pane
-	ReversePane   key.Binding // shift+tab - switch panes in reverse
-	ApplyIgnore   key.Binding // alt+a - apply ignore/exclude intents
-	Commits       key.Binding // enter - drill down to BatchAssignmentUI
-	Verify        key.Binding // v - run verification (vet, test, lint)
-	Refresh       key.Binding // ctrl+r - refresh table data
+	Back        key.Binding // esc - go back to previous view
+	Save        key.Binding // ctrl+s - manual save
+	TogglePane  key.Binding // tab - switch between left/right pane
+	ReversePane key.Binding // shift+tab - switch panes in reverse
+	ApplyIgnore key.Binding // alt+a - apply ignore/exclude intents
+	Commits     key.Binding // enter - drill down to BatchAssignmentUI
+	Verify      key.Binding // v - run verification (vet, test, lint)
+	Refresh     key.Binding // ctrl+r - refresh table data
 
 	// FileIntent keys (linked to gomion.FileIntent byte constants)
 	Commit  key.Binding // c - mark file for commit

@@ -19,14 +19,14 @@ type FileIntentTreeModel struct {
 	model  teatree.TreeModel[teatree.File]
 }
 type FileIntentTreeModelArgs struct {
-	CommitPlan     *gompkg.CommitPlan
-	Height         int
-	IntentFunc     func(dt.RelFilepath) gomion.FileIntent
-	Logger         *slog.Logger
-	CommitScope    gomion.CommitScope // Module or Repo scope
-	ModulePath     dt.RelDirPath      // For module scope filtering
+	CommitPlan       *gompkg.CommitPlan
+	Height           int
+	IntentFunc       func(dt.RelFilepath) gomion.FileIntent
+	Logger           *slog.Logger
+	CommitScope      gomion.CommitScope // Module or Repo scope
+	ModulePath       dt.RelDirPath      // For module scope filtering
 	CommitGroupPaths []dt.RelDirPath    // All paths in the commit group (primary + companions)
-	Colors         GomionColors       // Domain colors for intent rendering
+	Colors           GomionColors       // Domain colors for intent rendering
 }
 
 // NewFileIntentTreeModel creates a new folder tree model from a flat list of files

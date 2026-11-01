@@ -51,12 +51,12 @@ type tagPushOfferMsg struct {
 
 // tagPushConfirmedMsg is sent when user confirms tag push
 type tagPushConfirmedMsg struct {
-	moduleInfo   *goutils.ModuleInfo
-	repoRoot     dt.DirPath
-	action       pushAction
-	pushCodeToo  bool               // whether to push code along with tags
-	modulePath   goutils.ModulePath // Go module path (for cascade after push)
-	tagVersion   string             // Tag version (for cascade after push)
+	moduleInfo  *goutils.ModuleInfo
+	repoRoot    dt.DirPath
+	action      pushAction
+	pushCodeToo bool               // whether to push code along with tags
+	modulePath  goutils.ModulePath // Go module path (for cascade after push)
+	tagVersion  string             // Tag version (for cascade after push)
 }
 
 // tagPushCompleteMsg is sent after a successful tag push

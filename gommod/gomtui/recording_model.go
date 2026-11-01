@@ -19,11 +19,11 @@ type RecordedFrame struct {
 // RecordingModel wraps a tea.Model and records every View().Content to a JSON file.
 // Enable by setting GOMION_TUI_RECORD to a file path.
 type RecordingModel struct {
-	inner  tea.Model
-	frames []RecordedFrame
-	seq    int
-	mu     sync.Mutex
-	path   string
+	inner   tea.Model
+	frames  []RecordedFrame
+	seq     int
+	mu      sync.Mutex
+	path    string
 	lastMsg string
 }
 

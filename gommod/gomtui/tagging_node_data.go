@@ -50,20 +50,20 @@ type CompatAnnotation int
 
 const (
 	AnnotationUnknown     CompatAnnotation = iota // [-] yellow — not yet reviewed
-	AnnotationBreaking                             // [B] red — breaking change
-	AnnotationNonBreaking                          // [N] green — non-breaking
+	AnnotationBreaking                            // [B] red — breaking change
+	AnnotationNonBreaking                         // [N] green — non-breaking
 )
 
 // TaggingNodeData is the payload for tree nodes in the tagging UI
 type TaggingNodeData struct {
-	Kind            TaggingNodeKind
-	CommitHash      string                   // Set on commit and file nodes
-	FilePath        string                   // Set on file nodes only
-	TagName         string                   // Set on tag nodes (empty for "Next Tag")
-	IsNextTag       bool                     // true for the "Next Tag" top-level node
-	Signal          goutils.CommitSignalType // Auto-detected signal for commit nodes
-	Annotation      CompatAnnotation         // User annotation for commit nodes (Next Tag only)
-	CompanionState  CompanionState           // State of companion module (TNodeCompanion only)
-	CompanionPath   string                   // Relative path for companion nodes
-	VersionLabel    string                   // Version label for "Next Tag" nodes (companion-specific)
+	Kind           TaggingNodeKind
+	CommitHash     string                   // Set on commit and file nodes
+	FilePath       string                   // Set on file nodes only
+	TagName        string                   // Set on tag nodes (empty for "Next Tag")
+	IsNextTag      bool                     // true for the "Next Tag" top-level node
+	Signal         goutils.CommitSignalType // Auto-detected signal for commit nodes
+	Annotation     CompatAnnotation         // User annotation for commit nodes (Next Tag only)
+	CompanionState CompanionState           // State of companion module (TNodeCompanion only)
+	CompanionPath  string                   // Relative path for companion nodes
+	VersionLabel   string                   // Version label for "Next Tag" nodes (companion-specific)
 }

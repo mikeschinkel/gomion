@@ -1478,7 +1478,6 @@ end:
 	return viewer, err
 }
 
-
 // Message types for modal operations
 type openApplyConfirmModalMsg struct {
 	message string

@@ -4,16 +4,16 @@ import "errors"
 
 // Verification errors
 var (
-	ErrVerification  = errors.New("verification")
-	ErrTidy          = errors.New("tidy failed")
-	ErrVet           = errors.New("vet failed")
-	ErrTest          = errors.New("test failed")
-	ErrLint          = errors.New("lint failed")
-	ErrGopls         = errors.New("gopls failed")
-	ErrToolTimeout   = errors.New("tool timeout")
-	ErrToolNotFound  = errors.New("tool not found")
-	ErrToolExecution    = errors.New("tool execution failed")
-	ErrCacheClean       = errors.New("cache clean")
+	ErrVerification      = errors.New("verification")
+	ErrTidy              = errors.New("tidy failed")
+	ErrVet               = errors.New("vet failed")
+	ErrTest              = errors.New("test failed")
+	ErrLint              = errors.New("lint failed")
+	ErrGopls             = errors.New("gopls failed")
+	ErrToolTimeout       = errors.New("tool timeout")
+	ErrToolNotFound      = errors.New("tool not found")
+	ErrToolExecution     = errors.New("tool execution failed")
+	ErrCacheClean        = errors.New("cache clean")
 	ErrToolchainMismatch = errors.New("toolchain mismatch")
 )
 

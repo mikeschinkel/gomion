@@ -233,9 +233,9 @@ func TestSuggestNextVersions(t *testing.T) {
 			wantBreak:  "v0.1.0",
 		},
 		{
-			name:    "invalid tag returns error",
+			name:      "invalid tag returns error",
 			latestTag: "not-semver",
-			wantErr: true,
+			wantErr:   true,
 		},
 	}
 

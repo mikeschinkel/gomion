@@ -731,7 +731,7 @@ func (m TaggingTreeModel) LayoutWidth() int {
 // TaggingNodeProvider implements teatree.NodeProvider for TaggingNodeData
 type TaggingNodeProvider struct {
 	teatree.NodeProvider[TaggingNodeData]
-	nextTagVersionLabel string              // Version text for "Next Tag" node (e.g. "v0.6.0 or v0.5.1")
+	nextTagVersionLabel string                 // Version text for "Next Tag" node (e.g. "v0.6.0 or v0.5.1")
 	palette             teautils.SystemPalette // System palette for semantic colors
 	appColors           GomionColors           // App-specific domain colors
 }

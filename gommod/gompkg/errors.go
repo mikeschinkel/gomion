@@ -82,4 +82,3 @@ var (
 var (
 	ErrRequireCheck = errors.New("require check")
 )
-

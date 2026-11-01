@@ -12,9 +12,9 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-tealeaves/teacrumbs"
+	"github.com/mikeschinkel/go-tealeaves/teaguide"
 	"github.com/mikeschinkel/go-tealeaves/tealayout"
 	"github.com/mikeschinkel/go-tealeaves/teapane"
-	"github.com/mikeschinkel/go-tealeaves/teaguide"
 	"github.com/mikeschinkel/go-tealeaves/teastatus"
 	"github.com/mikeschinkel/go-tealeaves/teatree"
 	"github.com/mikeschinkel/go-tealeaves/teautils"
@@ -37,8 +37,8 @@ type CommitTargetModel struct {
 
 	// UI components
 	pathViewer  teatree.DrillDownModel[gompkg.GomionNodeData]
-	appModel    *AppModel              // Reference to app for accessing app-level keys
-	keyRegistry *teautils.KeyRegistry  // Shared key registry for guide data derivation
+	appModel    *AppModel             // Reference to app for accessing app-level keys
+	keyRegistry *teautils.KeyRegistry // Shared key registry for guide data derivation
 
 	// Dimensions
 	width  int
@@ -462,7 +462,6 @@ func (m CommitTargetModel) StatusIndicators() []teastatus.StatusIndicator {
 end:
 	return indicators
 }
-
 
 // View implements tea.Model
 func (m CommitTargetModel) View() (v tea.View) {
@@ -1005,7 +1004,6 @@ func (m CommitTargetModel) HandleDrillDown(msg DrillDownMsg, args DrillDownArgs)
 end:
 	return viewer, err
 }
-
 
 //goland:noinspection GoUnusedConst
 

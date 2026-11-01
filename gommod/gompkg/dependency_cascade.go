@@ -8,7 +8,7 @@ import (
 
 // CascadeUpdate represents a single require-line update in a dependent module's go.mod.
 type CascadeUpdate struct {
-	ModDir         dt.DirPath        // Directory of the dependent module
+	ModDir         dt.DirPath         // Directory of the dependent module
 	ModulePath     goutils.ModulePath // Module path of the dependent
 	TargetPath     goutils.ModulePath // The dependency being updated
 	CurrentVersion dt.Version         // Current require version

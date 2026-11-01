@@ -365,9 +365,9 @@ func TestParseBatchSource(t *testing.T) {
 		{"user", "user"},
 		{"claude", "claude"},
 		{"codex", "codex"},
-		{"invalid", ""},        // Unknown maps to empty (UnspecifiedSource)
-		{"ai", ""},             // Old name, no longer valid
-		{"ai_context", ""},     // Old name, no longer valid
+		{"invalid", ""},    // Unknown maps to empty (UnspecifiedSource)
+		{"ai", ""},         // Old name, no longer valid
+		{"ai_context", ""}, // Old name, no longer valid
 	}
 
 	for _, tt := range tests {

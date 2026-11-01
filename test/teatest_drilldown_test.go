@@ -31,14 +31,14 @@ func newMockStackViewer(name string) *mockStackViewer {
 	return &mockStackViewer{name: name}
 }
 
-func (m *mockStackViewer) Init() tea.Cmd                          { return nil }
+func (m *mockStackViewer) Init() tea.Cmd                           { return nil }
 func (m *mockStackViewer) Update(msg tea.Msg) (tea.Model, tea.Cmd) { return m, nil }
-func (m *mockStackViewer) View() tea.View                         { return tea.NewView(m.name + " content") }
-func (m *mockStackViewer) OnEnter() tea.Cmd                       { m.enterCount++; return nil }
-func (m *mockStackViewer) OnExit() tea.Cmd                        { m.exitCount++; return nil }
-func (m *mockStackViewer) Breadcrumb() teacrumbs.Crumb            { return teacrumbs.Crumb{Text: m.name} }
-func (m *mockStackViewer) SetSize(w, h int)                       { m.width = w; m.height = h }
-func (m *mockStackViewer) CanView() bool                          { return m.width > 0 && m.height > 0 }
+func (m *mockStackViewer) View() tea.View                          { return tea.NewView(m.name + " content") }
+func (m *mockStackViewer) OnEnter() tea.Cmd                        { m.enterCount++; return nil }
+func (m *mockStackViewer) OnExit() tea.Cmd                         { m.exitCount++; return nil }
+func (m *mockStackViewer) Breadcrumb() teacrumbs.Crumb             { return teacrumbs.Crumb{Text: m.name} }
+func (m *mockStackViewer) SetSize(w, h int)                        { m.width = w; m.height = h }
+func (m *mockStackViewer) CanView() bool                           { return m.width > 0 && m.height > 0 }
 
 // drillTestProgram wraps a StackLayoutModel and reproduces the
 // CanView() gating logic from AppModel.View() (app_model.go:1179).

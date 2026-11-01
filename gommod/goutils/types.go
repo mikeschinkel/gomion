@@ -49,4 +49,3 @@ func (m ModuleDirMap) DirPath() (dp dt.DirPath) {
 
 // ModuleMapByModulePath is an ordered map of modules by module path
 type ModuleMapByModulePath = *dtx.OrderedMap[ModulePath, *Module]
-
