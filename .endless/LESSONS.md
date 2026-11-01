@@ -56,3 +56,7 @@ Per-line assignment is an ABSOLUTE requirement. NEVER propose per-block-only. Bl
 ### [2026-11-01] Single-character menu keys accept both cases
 All single-character action/menu key bindings MUST accept both lowercase AND uppercase. Use the key.WithKeys("r", "R") pattern for all action keys. For intent keys use strings.ToUpper(): key.WithKeys(string(gomion.CommitIntent), strings.ToUpper(string(gomion.CommitIntent))). Exception: vim-style g/G (go-to-top/bottom), where case has distinct meaning. Exception: vim navigation keys j/k/h/l when used alongside arrow keys.
 - **Project**: gomion
+
+### [2026-11-01] Append new items to the end of ordered lists
+When adding new items to ordered lists (TODO.md, ROADMAP.md, etc.), always append to the end; never insert before the last item. Respect chronological ordering.
+- **Project**: gomion
