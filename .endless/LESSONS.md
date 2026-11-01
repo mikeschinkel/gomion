@@ -100,3 +100,7 @@ Established 2026-03-17. gompkg/module_scope.go is the single source of truth for
 ### [2026-11-01] Check task show --plan after a plan update from a worktree
 On 2026-10-28 (E-2454), 'endless task update E-2454 --plan-file …' run from the worktree printed '✓ Wrote plan' and committed the plan.md mirror on main, then failed with 'Not in a registered project directory'. The database plan stayed the old placeholder. I asked Mike to approve the plan without noticing, and he caught that the stored plan was still the placeholder. --items-file from the worktree did work. Running the same command from gomion's main checkout stored the plan. Why: a success line followed by an error is easy to misread as success, and Mike reviews the stored plan, not my local file. How to apply: after any plan/items update, confirm with 'endless task show <id> --plan' before asking for approval. If the update errors, retry it from the main checkout directory.
 - **Project**: gomion
+
+### [2026-11-01] Gomion test strategy is bottom-up
+Established 2026-03-02. Bottom-up test priority: C1 (gitutils + goutils in parallel) → C2 (gompkg + gomcmds in parallel) → C3 (gomtui). Standard Go testing only (no testify) in gomion. go-tealeaves uses 3-layer testing: Layer 1 (Update state), Layer 2 (View render), Layer 3 (teatest, disabled until v2).
+- **Project**: gomion
