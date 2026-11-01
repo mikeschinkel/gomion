@@ -2,6 +2,7 @@ package askai_test
 
 import (
 	"context"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -20,12 +21,22 @@ func containsAnyOf(s string, substrings []string) bool {
 	return false
 }
 
+// liveTimeoutSeconds bounds each live call to a provider's CLI. A cold start
+// of the claude CLI alone can pass 30 seconds, which made these tests flaky.
+const liveTimeoutSeconds = 120
+
+// notOnPath reports whether exe cannot be found on PATH, so a provider whose
+// CLI is not installed is skipped rather than failed.
+func notOnPath(exe string) bool {
+	_, err := exec.LookPath(exe)
+	return err != nil
+}
+
 // providerTestCase defines a provider to test
 type providerTestCase struct {
 	name     string
 	provider askai.Provider
-	skip     bool   // Skip if provider not available
-	skipMsg  string // Reason for skipping
+	exe      string // CLI the provider runs; the case is skipped when it is not on PATH
 }
 
 // questionTestCase defines a question to ask the AI
@@ -43,27 +54,25 @@ func TestProviders_Ask(t *testing.T) {
 	providers := []providerTestCase{
 		{
 			name: "Claude CLI",
+			exe:  "claude",
 			provider: askai.NewClaudeCLIProvider(askai.ClaudeCLIProviderArgs{
 				BaseProvider: askai.BaseProvider{
-					TimeoutSeconds: 30,
+					TimeoutSeconds: liveTimeoutSeconds,
 					MaxInputBytes:  100000,
 				},
 				ClaudeExe: "claude",
 			}),
-			skip:    false,
-			skipMsg: "claude CLI not available",
 		},
 		{
 			name: "Codex CLI",
+			exe:  "codex",
 			provider: askai.NewCodexCLIProvider(askai.CodexCLIProviderArgs{
 				BaseProvider: askai.BaseProvider{
-					TimeoutSeconds: 30,
+					TimeoutSeconds: liveTimeoutSeconds,
 					MaxInputBytes:  100000,
 				},
 				CodexExe: "codex",
 			}),
-			skip:    false,
-			skipMsg: "codex CLI not available",
 		},
 	}
 
@@ -98,20 +107,20 @@ func TestProviders_Ask(t *testing.T) {
 	// Test each provider with each question
 	for _, pc := range providers {
 		t.Run(pc.name, func(t *testing.T) {
-			if pc.skip {
-				t.Skip(pc.skipMsg)
+			if notOnPath(pc.exe) {
+				t.Skipf("%s CLI not on PATH", pc.exe)
 			}
 
 			// Create agent with this provider
 			agent := askai.NewAgent(askai.AgentArgs{
 				Provider:       pc.provider,
-				TimeoutSeconds: 30,
+				TimeoutSeconds: liveTimeoutSeconds,
 			})
 
 			// Test each question
 			for _, qc := range questions {
 				t.Run(qc.name, func(t *testing.T) {
-					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					ctx, cancel := context.WithTimeout(context.Background(), liveTimeoutSeconds*time.Second)
 					defer cancel()
 
 					// Ask the question
@@ -171,6 +180,7 @@ func TestProviders_EmptyPrompt(t *testing.T) {
 	providers := []providerTestCase{
 		{
 			name: "Claude CLI",
+			exe:  "claude",
 			provider: askai.NewClaudeCLIProvider(askai.ClaudeCLIProviderArgs{
 				BaseProvider: askai.DefaultBaseProvider(),
 				ClaudeExe:    "claude",
@@ -178,6 +188,7 @@ func TestProviders_EmptyPrompt(t *testing.T) {
 		},
 		{
 			name: "Codex CLI",
+			exe:  "codex",
 			provider: askai.NewCodexCLIProvider(askai.CodexCLIProviderArgs{
 				BaseProvider: askai.DefaultBaseProvider(),
 				CodexExe:     "codex",
@@ -187,8 +198,8 @@ func TestProviders_EmptyPrompt(t *testing.T) {
 
 	for _, pc := range providers {
 		t.Run(pc.name, func(t *testing.T) {
-			if pc.skip {
-				t.Skip(pc.skipMsg)
+			if notOnPath(pc.exe) {
+				t.Skipf("%s CLI not on PATH", pc.exe)
 			}
 
 			agent := askai.NewAgent(askai.AgentArgs{
@@ -213,6 +224,7 @@ func TestProviders_Timeout(t *testing.T) {
 	providers := []providerTestCase{
 		{
 			name: "Claude CLI",
+			exe:  "claude",
 			provider: askai.NewClaudeCLIProvider(askai.ClaudeCLIProviderArgs{
 				BaseProvider: askai.DefaultBaseProvider(),
 				ClaudeExe:    "claude",
@@ -220,6 +232,7 @@ func TestProviders_Timeout(t *testing.T) {
 		},
 		{
 			name: "Codex CLI",
+			exe:  "codex",
 			provider: askai.NewCodexCLIProvider(askai.CodexCLIProviderArgs{
 				BaseProvider: askai.DefaultBaseProvider(),
 				CodexExe:     "codex",
@@ -229,8 +242,8 @@ func TestProviders_Timeout(t *testing.T) {
 
 	for _, pc := range providers {
 		t.Run(pc.name, func(t *testing.T) {
-			if pc.skip {
-				t.Skip(pc.skipMsg)
+			if notOnPath(pc.exe) {
+				t.Skipf("%s CLI not on PATH", pc.exe)
 			}
 
 			// Create agent with very short timeout
@@ -255,9 +268,10 @@ func TestProviders_InputTruncation(t *testing.T) {
 	providers := []providerTestCase{
 		{
 			name: "Claude CLI",
+			exe:  "claude",
 			provider: askai.NewClaudeCLIProvider(askai.ClaudeCLIProviderArgs{
 				BaseProvider: askai.BaseProvider{
-					TimeoutSeconds: 30,
+					TimeoutSeconds: liveTimeoutSeconds,
 					MaxInputBytes:  100, // Very small limit
 				},
 				ClaudeExe: "claude",
@@ -265,9 +279,10 @@ func TestProviders_InputTruncation(t *testing.T) {
 		},
 		{
 			name: "Codex CLI",
+			exe:  "codex",
 			provider: askai.NewCodexCLIProvider(askai.CodexCLIProviderArgs{
 				BaseProvider: askai.BaseProvider{
-					TimeoutSeconds: 30,
+					TimeoutSeconds: liveTimeoutSeconds,
 					MaxInputBytes:  100, // Very small limit
 				},
 				CodexExe: "codex",
@@ -277,13 +292,13 @@ func TestProviders_InputTruncation(t *testing.T) {
 
 	for _, pc := range providers {
 		t.Run(pc.name, func(t *testing.T) {
-			if pc.skip {
-				t.Skip(pc.skipMsg)
+			if notOnPath(pc.exe) {
+				t.Skipf("%s CLI not on PATH", pc.exe)
 			}
 
 			agent := askai.NewAgent(askai.AgentArgs{
 				Provider:       pc.provider,
-				TimeoutSeconds: 30,
+				TimeoutSeconds: liveTimeoutSeconds,
 			})
 
 			ctx := context.Background()
