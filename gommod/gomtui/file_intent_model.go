@@ -180,6 +180,7 @@ func NewFileIntentModel(args FileIntentModelArgs) (m FileIntentModel) {
 			m.PaneHeight(),
 			m.IntentFunc(),
 			m.palette.App,
+			args.Logger,
 		)
 		m.FolderTree = m.FolderTree.
 			WithFrame(frameStyle).

@@ -48,5 +48,9 @@ func TestGomionBinary_DrillDownAndBack(t *testing.T) {
 
 	// The critical assertion: screen should NOT be stuck on "Loading..."
 	waitForScreenAbsent(t, g, "Loading...", 5*time.Second)
-	t.Log("PASS: Screen is not stuck on 'Loading...' after drill-up")
+
+	// And the commit-target view must be back. A crashed process also has no
+	// "Loading..." on screen, so absence alone does not prove the drill-up.
+	waitForScreen(t, g, "Select", 5*time.Second)
+	t.Log("PASS: Commit-target view restored after drill-up")
 }

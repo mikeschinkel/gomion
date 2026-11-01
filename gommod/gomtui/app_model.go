@@ -1507,6 +1507,11 @@ func (m AppModel) createView() (_ AppModel, cmd tea.Cmd, err error) {
 
 	// Initialize StackLayoutModel with CommitTargetModel and breadcrumb styles
 	slm = tealayout.NewStackLayoutModel(&targetModel, m.breadcrumbStyles())
+	// The stack is created after the first WindowSizeMsg, which Bubble Tea
+	// sends only at startup and on resize. Size it now, or Pop() resizes the
+	// view it returns to 0x0 and that view renders "Loading..." until the
+	// terminal is resized.
+	slm.SetSize(m.Width, m.Height)
 	m.viewStack = &slm
 
 	// Register keys for the initial view

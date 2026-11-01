@@ -71,7 +71,7 @@ func NewFileIntentTreeModel(args FileIntentTreeModelArgs) (m FileIntentTreeModel
 }
 
 // NewEmptyFileIntentTreeModel creates an empty tree with a message
-func NewEmptyFileIntentTreeModel(message string, height int, intentionFn func(dt.RelFilepath) gomion.FileIntent, colors GomionColors) FileIntentTreeModel {
+func NewEmptyFileIntentTreeModel(message string, height int, intentionFn func(dt.RelFilepath) gomion.FileIntent, colors GomionColors, logger *slog.Logger) FileIntentTreeModel {
 	// Create a single node with the message
 	nodes := []*teatree.FileNode{
 		teatree.NewNode("empty", message, teatree.File{
@@ -84,7 +84,8 @@ func NewEmptyFileIntentTreeModel(message string, height int, intentionFn func(dt
 	})
 
 	return FileIntentTreeModel{
-		model: teatree.NewTreeModel(tree, height),
+		model:  teatree.NewTreeModel(tree, height),
+		Logger: logger,
 	}
 }
 
