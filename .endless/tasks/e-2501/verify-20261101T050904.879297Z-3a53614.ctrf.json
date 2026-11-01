@@ -1,0 +1,109 @@
+{
+  "reportFormat": "CTRF",
+  "specVersion": "0.2.0",
+  "results": {
+    "tool": {
+      "name": "endless"
+    },
+    "summary": {
+      "tests": 11,
+      "passed": 11,
+      "failed": 0,
+      "skipped": 0,
+      "pending": 0,
+      "other": 0,
+      "start": 1793509711773,
+      "stop": 1793509744878
+    },
+    "tests": [
+      {
+        "name": "gommod tests",
+        "status": "passed",
+        "duration": 4597,
+        "labels": {
+          "check": "gommod tests"
+        }
+      },
+      {
+        "name": "gommod vet",
+        "status": "passed",
+        "duration": 448,
+        "labels": {
+          "check": "gommod vet"
+        }
+      },
+      {
+        "name": "test module, e2e included",
+        "status": "passed",
+        "duration": 25128,
+        "labels": {
+          "check": "test module, e2e included"
+        }
+      },
+      {
+        "name": "gomion --help lists every command",
+        "status": "passed",
+        "duration": 2321,
+        "labels": {
+          "check": "gomion --help lists every command"
+        }
+      },
+      {
+        "name": "askai skips providers whose CLI is missing",
+        "status": "passed",
+        "duration": 410,
+        "labels": {
+          "check": "askai skips providers whose CLI is missing"
+        }
+      },
+      {
+        "name": "every module's go.mod says go 1.27",
+        "status": "passed",
+        "duration": 5,
+        "labels": {
+          "check": "every module's go.mod says go 1.27"
+        }
+      },
+      {
+        "name": "make test-update regenerates goldens only in test/",
+        "status": "passed",
+        "duration": 19,
+        "labels": {
+          "check": "make test-update regenerates goldens only in test/"
+        }
+      },
+      {
+        "name": "make checkpoint returns to the branch it started on",
+        "status": "passed",
+        "duration": 111,
+        "labels": {
+          "check": "make checkpoint returns to the branch it started on"
+        }
+      },
+      {
+        "name": "debug leftovers are not committed",
+        "status": "passed",
+        "duration": 8,
+        "labels": {
+          "check": "debug leftovers are not committed"
+        }
+      },
+      {
+        "name": "PLAN.md is unchanged from main",
+        "status": "passed",
+        "duration": 8,
+        "labels": {
+          "check": "PLAN.md is unchanged from main"
+        }
+      },
+      {
+        "name": "every module is gofmt-clean",
+        "status": "passed",
+        "duration": 45,
+        "labels": {
+          "check": "every module is gofmt-clean"
+        }
+      }
+    ]
+  }
+}
