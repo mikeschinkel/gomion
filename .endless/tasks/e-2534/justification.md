@@ -1,0 +1,1 @@
+The fix needs a design choice between one directory per run and a go-cliutil change exposing remaining positional arguments; Mike wants to discuss it with a gomion session rather than have a go-cliutil task decide it
