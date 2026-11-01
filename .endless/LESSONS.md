@@ -68,3 +68,7 @@ Extracted to go-tealeaves 2026-02-23. Location: go-tealeaves/teastatus/ (importe
 ### [2026-11-01] bubble* packages became go-tealeaves tea* packages
 2026-02-23: all 7 bubble* packages were extracted from gommod/ to go-tealeaves/ as tea* packages. Mapping: bubbledd→teadd, bubbledep→teadep, bubblemodal→teamodal, bubblestatus→teastatus, bubbletextsel→teatextsel, bubbletree→teatree, bubbleutils→teautils. Import prefix: github.com/mikeschinkel/go-tealeaves/tea*. Local dev uses replace directives pointing to ../../go-pkgs/go-tealeaves/tea*.
 - **Project**: gomion
+
+### [2026-11-01] gomtui and gomcmds are thin layers over gompkg
+Established 2026-03-02. gomtui and gomcmds are thin presentation layers over gompkg. Reason 1: CLI automation; all TUI functionality must be accessible via CLI for LLM/AI agents. Reason 2: a tmux-style command layer needs all functionality in gompkg. Hard line: gomtui must NOT call any functions/methods from gitutils or goutils. Case-by-case: gomtui may reference gitutils/goutils data types (structs, enums) for display. gomtui must NOT import gomcfg; config loading goes through gompkg.
+- **Project**: gomion
