@@ -40,3 +40,7 @@ Established 2026-03-18. In lipgloss v2, Width(w) and Height(h) are the TOTAL ren
 ### [2026-11-01] lipgloss v1.1.0 NoColor is a type
 lipgloss.NoColor is a type (NoColor{}), not a value. Use a type assertion: _, isNoColor := style.GetForeground().(lipgloss.NoColor). GetForeground() returns the lipgloss.TerminalColor interface; compare with a type assertion, not !=.
 - **Project**: gomion
+
+### [2026-11-01] Every package needs its own doterr.go
+Every package needs its own doterr.go copy. Use sed to change the package name when copying: sed 's/^package oldpkg$/package newpkg/' doterr.go > target/doterr.go. Always pair it with errors.go for sentinel errors.
+- **Project**: gomion
