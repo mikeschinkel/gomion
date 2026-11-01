@@ -76,3 +76,7 @@ Established 2026-03-02. gomtui and gomcmds are thin presentation layers over gom
 ### [2026-11-01] go-tealeaves v0.3.0 restructure plan
 Planned 2026-03-02. Package renames: teadd→teadrpdwn, teadep→teadepview, teatextsel→teatxtsnip. Constructor renames: New()→NewGridModel(), NewModel()→NewDropdownModel(), etc. New teadiffr package for diff rendering. Theming system: teacolor, Palette, Theme, WithTheme(). Code audit: doterr, ClearPath, godoc, stability annotations. This gates gomion work: update imports once after v0.3.0, not before.
 - **Project**: gomion
+
+### [2026-11-01] Check go-tealeaves before writing custom UI
+Established 2026-03-13. Before writing ANY modal, dialog, list or selector in gomtui, check go-tealeaves first. teamodal has ConfirmModel (OK/YesNo), ChoiceModel (2-5 options with hotkeys), ListModel[T] (scrollable CRUD list), ProgressModal. teautils has rendering helpers, theming, palette, RenderCenteredLine, ApplyBoxBorder, CenterModal. Only write custom code for genuinely novel patterns not covered by existing components. If cloning an existing gomtui modal as a template, STILL check whether that template should have been using teamodal.
+- **Project**: gomion
