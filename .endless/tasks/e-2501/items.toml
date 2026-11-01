@@ -52,3 +52,8 @@ statement = "Does not use git stash"
 id = "P10"
 kind = "exclusion"
 statement = "Does not commit the .endless/worktrees/e-2290 gitlink"
+
+[[item]]
+id = "P11"
+kind = "deliverable"
+statement = "Every module's go.mod says go 1.27, so the encoding/json v2 code in gitutils, gomcfg and gompkg passes vet under Go 1.27"
