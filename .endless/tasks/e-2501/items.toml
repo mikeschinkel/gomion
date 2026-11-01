@@ -57,3 +57,8 @@ statement = "Does not commit the .endless/worktrees/e-2290 gitlink"
 id = "P11"
 kind = "deliverable"
 statement = "Every module's go.mod says go 1.27, so the encoding/json v2 code in gitutils, gomcfg and gompkg passes vet under Go 1.27"
+
+[[item]]
+id = "P12"
+kind = "deliverable"
+statement = "gomcmds calls cliutil.RegisterCommand without checking a result, and gommod.Initialize returns cliutil.Initialize's error (E-2377 and E-2290's fix, folded in)"
