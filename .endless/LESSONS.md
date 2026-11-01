@@ -60,3 +60,7 @@ All single-character action/menu key bindings MUST accept both lowercase AND upp
 ### [2026-11-01] Append new items to the end of ordered lists
 When adding new items to ordered lists (TODO.md, ROADMAP.md, etc.), always append to the end; never insert before the last item. Respect chronological ordering.
 - **Project**: gomion
+
+### [2026-11-01] teastatus lives in go-tealeaves
+Extracted to go-tealeaves 2026-02-23. Location: go-tealeaves/teastatus/ (imported as github.com/mikeschinkel/go-tealeaves/teastatus). Generic status bar component with no knowledge of gomion. The UIViewer interface has StatusMenuItems() and StatusIndicators() methods. AppModel builds status bar items by combining app-level and view-level items. The help visor system (KeyRegistry) is completely separate and unchanged.
+- **Project**: gomion
