@@ -1,0 +1,1 @@
+Filed 2026-04-16 as plan 1 of the TUI testing rollout (E-605): gomion's TUI had no tests, and every later TUI test needed fixtures and a working teatest and golden setup first. The code was written then but sat uncommitted on main until E-2501 landed it on 2026-11-01 (8d728ab). This task now records and proves it under the current process.
