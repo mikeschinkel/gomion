@@ -48,3 +48,7 @@ Every package needs its own doterr.go copy. Use sed to change the package name w
 ### [2026-11-01] ClearPath style rules
 goto end instead of early returns. Named return variables. No else statements. All variables declared before the first goto. No := after the first goto end. Only one end: label per function; no end: label if there is no goto end.
 - **Project**: gomion
+
+### [2026-11-01] Block assignment is per-line, non-negotiable
+Per-line assignment is an ABSOLUTE requirement. NEVER propose per-block-only. BlockAssignment must store per-line data (LineGroupIDs []int), not just a single GroupID. Different lines within a single block CAN be assigned to different groups. This has been settled permanently. Do not re-raise.
+- **Project**: gomion
