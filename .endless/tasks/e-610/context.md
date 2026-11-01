@@ -1,0 +1,1 @@
+Filed 2026-04-16 under the TUI testing rollout (E-605): the smoke and per-model tests only check single steps, and the bugs in these two views came from sequences of keys and resizes. The code was written then but sat uncommitted on main until E-2501 landed it on 2026-11-01 (8d728ab). This task now records and proves it under the current process.
