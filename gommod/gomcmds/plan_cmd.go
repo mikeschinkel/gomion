@@ -19,7 +19,7 @@ type PlanCmd struct {
 }
 
 func init() {
-	err := cliutil.RegisterCommand(&PlanCmd{
+	cliutil.RegisterCommand(&PlanCmd{
 		CmdBase: cliutil.NewCmdBase(cliutil.CmdArgs{
 			Name:        "plan",
 			Description: "Display module dependency graph",
@@ -34,9 +34,6 @@ func init() {
 			},
 		}),
 	})
-	if err != nil {
-		panic(err)
-	}
 }
 
 // Handle executes the plan command

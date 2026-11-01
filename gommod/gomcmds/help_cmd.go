@@ -14,9 +14,7 @@ type HelpCmd struct {
 }
 
 func init() {
-	var err error
-
-	err = cliutil.RegisterCommand(&HelpCmd{
+	cliutil.RegisterCommand(&HelpCmd{
 		CmdBase: cliutil.NewCmdBase(cliutil.CmdArgs{
 			Order:       99,
 			Name:        "help",
@@ -24,9 +22,6 @@ func init() {
 			Description: "Show help information",
 		}),
 	})
-	if err != nil {
-		panic(err)
-	}
 }
 
 // Handle executes the help command

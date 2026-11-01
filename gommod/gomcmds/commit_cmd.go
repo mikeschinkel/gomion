@@ -22,9 +22,7 @@ type CommitCmd struct {
 }
 
 func init() {
-	var err error
-
-	err = cliutil.RegisterCommand(&CommitCmd{
+	cliutil.RegisterCommand(&CommitCmd{
 		CmdBase: cliutil.NewCmdBase(cliutil.CmdArgs{
 			Order:       99,
 			Name:        "commit",
@@ -41,9 +39,6 @@ func init() {
 			},
 		}),
 	})
-	if err != nil {
-		panic(err)
-	}
 }
 
 // Handle executes the commit command

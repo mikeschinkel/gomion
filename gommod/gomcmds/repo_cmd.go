@@ -12,9 +12,7 @@ type RepoCmd struct {
 }
 
 func init() {
-	var err error
-
-	err = cliutil.RegisterCommand(&RepoCmd{
+	cliutil.RegisterCommand(&RepoCmd{
 		CmdBase: cliutil.NewCmdBase(cliutil.CmdArgs{
 			Order:       60,
 			Name:        "repo",
@@ -22,9 +20,6 @@ func init() {
 			Description: "Keep a repo's own files (CI workflows, go directives) consistent",
 		}),
 	})
-	if err != nil {
-		panic(err)
-	}
 }
 
 // Handle shows the repo command's help, listing its subcommands

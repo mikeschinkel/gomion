@@ -39,9 +39,7 @@ type VerifyCmd struct {
 }
 
 func init() {
-	var err error
-
-	err = cliutil.RegisterCommand(&VerifyCmd{
+	cliutil.RegisterCommand(&VerifyCmd{
 		CmdBase: cliutil.NewCmdBase(cliutil.CmdArgs{
 			Order:       50,
 			Name:        "verify",
@@ -94,9 +92,6 @@ func init() {
 			},
 		}),
 	})
-	if err != nil {
-		panic(err)
-	}
 }
 
 // Handle executes the verify command

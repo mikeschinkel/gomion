@@ -21,9 +21,7 @@ type RepoWorkflowsCmd struct {
 }
 
 func init() {
-	var err error
-
-	err = cliutil.RegisterCommand(&RepoWorkflowsCmd{
+	cliutil.RegisterCommand(&RepoWorkflowsCmd{
 		CmdBase: cliutil.NewCmdBase(cliutil.CmdArgs{
 			Order:       20,
 			Name:        "workflows",
@@ -33,9 +31,6 @@ func init() {
 			FlagSets:    repoCheckFlagSets("workflows", repoWorkflowsOpts.check),
 		}),
 	}, &RepoCmd{})
-	if err != nil {
-		panic(err)
-	}
 }
 
 // Handle runs the workflows step on each repo named

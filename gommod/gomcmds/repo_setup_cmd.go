@@ -22,9 +22,7 @@ type RepoSetupCmd struct {
 }
 
 func init() {
-	var err error
-
-	err = cliutil.RegisterCommand(&RepoSetupCmd{
+	cliutil.RegisterCommand(&RepoSetupCmd{
 		CmdBase: cliutil.NewCmdBase(cliutil.CmdArgs{
 			Order:       10,
 			Name:        "setup",
@@ -34,9 +32,6 @@ func init() {
 			FlagSets:    repoCheckFlagSets("setup", repoSetupOpts.check),
 		}),
 	}, &RepoCmd{})
-	if err != nil {
-		panic(err)
-	}
 }
 
 // Handle runs every setup step on each repo named

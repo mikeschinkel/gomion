@@ -115,7 +115,7 @@ func Initialize(args *RunArgs) (err error) {
 		goto end
 	}
 	err = cliutil.Initialize(args.Writer)
-	if args.Writer == nil {
+	if err != nil {
 		err = fmt.Errorf("gommod.Initialize: clituil.Initialize() failed; %w", err)
 		goto end
 	}
