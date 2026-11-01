@@ -1,0 +1,1 @@
+2026-10-31: This task's code was never committed. It sat in main's uncommitted working tree until E-2501 parked it and committed it on task/2501 (test/e2e_*_test.go, behind the e2e build tag, in the commit adding the TUI test suite; they cannot run until go-cliutil's RegisterCommand change is handled, because the binary does not build). Confirm this task after E-2501 lands.
