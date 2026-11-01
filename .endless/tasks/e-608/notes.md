@@ -1,0 +1,1 @@
+2026-11-01: This is go-tealeaves work (coverage gaps in its component tests), filed in gomion before tasks were tracked per project. It moves to the go-tealeaves project once Endless E-2459 (move a task to another project) lands, and a go-tealeaves session then brings it up to current process.
