@@ -1,0 +1,1 @@
+2026-10-31: E-2501 carries this fix (gommod.Initialize tests cliutil.Initialize's err instead of args.Writer), folded in with E-2377 at the user's request. Lands with E-2501.
