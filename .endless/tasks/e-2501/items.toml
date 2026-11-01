@@ -67,3 +67,8 @@ statement = "gomcmds calls cliutil.RegisterCommand without checking a result, an
 id = "P13"
 kind = "deliverable"
 statement = "gitutils finds .git/info through git, so gomion works in worktrees and submodules, and OpenRepo succeeds on a branch with no upstream"
+
+[[item]]
+id = "P14"
+kind = "deliverable"
+statement = "askai's provider tests skip a provider whose CLI is not on PATH instead of failing"
