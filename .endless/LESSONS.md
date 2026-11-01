@@ -88,3 +88,7 @@ Established 2026-03-13. Before writing ANY modal, dialog, list or selector in go
 ### [2026-11-01] Bubble Tea v2 renderer leaves stale content across view changes
 Established 2026-03-19. Bubble Tea v2's renderer does NOT fully clear stale content when transitioning between views with different widths. Symptom: borders/content from the previous view persist on screen even though View() returns correct output; resizing the terminal 'fixes' it because resize triggers a full repaint. Fix: return tea.ClearScreen() as a batched Cmd when transitioning between views (drilldown/drillup). tea.ClearScreen() returns a tea.Msg, so wrap it: func() tea.Msg { return tea.ClearScreen() }. Apply on ALL view transitions (DrillDownMsg, DrillUpMsg, breadcrumb navigation). Debugging lesson: if the string going into tea.NewView() is correct but the screen shows it wrong, suspect the differential renderer.
 - **Project**: gomion
+
+### [2026-11-01] Bubble Tea v2 mouse tracking is set on the View
+Established 2026-03-19. v2 moved mouse tracking from program options to the View struct (declarative). Set view.MouseMode = tea.MouseModeAllMotion (every move) or tea.MouseModeCellMotion (drag only). tea.WithMouseAllMotion() / tea.WithMouseCellMotion() program options do NOT exist in v2. For debugging, switch to MouseModeCellMotion or comment out MouseMode to reduce noise.
+- **Project**: gomion
