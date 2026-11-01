@@ -72,3 +72,8 @@ statement = "gitutils finds .git/info through git, so gomion works in worktrees 
 id = "P14"
 kind = "deliverable"
 statement = "askai's provider tests skip a provider whose CLI is not on PATH instead of failing"
+
+[[item]]
+id = "P15"
+kind = "deliverable"
+statement = "Drilling up restores the previous view instead of leaving it on Loading..., and drilling into a module with no changed files does not crash; the e2e drilldown test checks both"
