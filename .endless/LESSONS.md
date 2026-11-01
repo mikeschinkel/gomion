@@ -64,3 +64,7 @@ When adding new items to ordered lists (TODO.md, ROADMAP.md, etc.), always appen
 ### [2026-11-01] teastatus lives in go-tealeaves
 Extracted to go-tealeaves 2026-02-23. Location: go-tealeaves/teastatus/ (imported as github.com/mikeschinkel/go-tealeaves/teastatus). Generic status bar component with no knowledge of gomion. The UIViewer interface has StatusMenuItems() and StatusIndicators() methods. AppModel builds status bar items by combining app-level and view-level items. The help visor system (KeyRegistry) is completely separate and unchanged.
 - **Project**: gomion
+
+### [2026-11-01] bubble* packages became go-tealeaves tea* packages
+2026-02-23: all 7 bubble* packages were extracted from gommod/ to go-tealeaves/ as tea* packages. Mapping: bubbledd→teadd, bubbledep→teadep, bubblemodal→teamodal, bubblestatus→teastatus, bubbletextsel→teatextsel, bubbletree→teatree, bubbleutils→teautils. Import prefix: github.com/mikeschinkel/go-tealeaves/tea*. Local dev uses replace directives pointing to ../../go-pkgs/go-tealeaves/tea*.
+- **Project**: gomion
