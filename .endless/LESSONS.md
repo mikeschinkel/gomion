@@ -52,3 +52,7 @@ goto end instead of early returns. Named return variables. No else statements. A
 ### [2026-11-01] Block assignment is per-line, non-negotiable
 Per-line assignment is an ABSOLUTE requirement. NEVER propose per-block-only. BlockAssignment must store per-line data (LineGroupIDs []int), not just a single GroupID. Different lines within a single block CAN be assigned to different groups. This has been settled permanently. Do not re-raise.
 - **Project**: gomion
+
+### [2026-11-01] Single-character menu keys accept both cases
+All single-character action/menu key bindings MUST accept both lowercase AND uppercase. Use the key.WithKeys("r", "R") pattern for all action keys. For intent keys use strings.ToUpper(): key.WithKeys(string(gomion.CommitIntent), strings.ToUpper(string(gomion.CommitIntent))). Exception: vim-style g/G (go-to-top/bottom), where case has distinct meaning. Exception: vim navigation keys j/k/h/l when used alongside arrow keys.
+- **Project**: gomion
