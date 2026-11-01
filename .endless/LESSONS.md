@@ -44,3 +44,7 @@ lipgloss.NoColor is a type (NoColor{}), not a value. Use a type assertion: _, is
 ### [2026-11-01] Every package needs its own doterr.go
 Every package needs its own doterr.go copy. Use sed to change the package name when copying: sed 's/^package oldpkg$/package newpkg/' doterr.go > target/doterr.go. Always pair it with errors.go for sentinel errors.
 - **Project**: gomion
+
+### [2026-11-01] ClearPath style rules
+goto end instead of early returns. Named return variables. No else statements. All variables declared before the first goto. No := after the first goto end. Only one end: label per function; no end: label if there is no goto end.
+- **Project**: gomion
