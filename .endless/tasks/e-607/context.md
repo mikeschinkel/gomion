@@ -1,0 +1,1 @@
+Filed 2026-04-16 as plan 2 of the TUI testing rollout (E-605), so that layout and key handling changes in gomtui show up as test failures instead of being found by hand. The code was written then but sat uncommitted on main until E-2501 landed it on 2026-11-01 (8d728ab). This task now records and proves it under the current process.
