@@ -104,3 +104,7 @@ On 2026-10-28 (E-2454), 'endless task update E-2454 --plan-file …' run from th
 ### [2026-11-01] Gomion test strategy is bottom-up
 Established 2026-03-02. Bottom-up test priority: C1 (gitutils + goutils in parallel) → C2 (gompkg + gomcmds in parallel) → C3 (gomtui). Standard Go testing only (no testify) in gomion. go-tealeaves uses 3-layer testing: Layer 1 (Update state), Layer 2 (View render), Layer 3 (teatest, disabled until v2).
 - **Project**: gomion
+
+### [2026-11-01] Do not add requirements nobody asked for; a plan line Mike approved is not consent
+While planning gomion E-2454 (repo setup command), the session added 'several dirs can be given in one run' to the plan. Mike approved the plan without grasping every line, because the volume of generated planning text makes line-by-line review impossible. Nothing ever needed multiple dirs: the dry run and all twelve adoption tasks run one repo at a time. The unneeded feature produced the bug that E-2534 exists to settle and cost a whole brainstorm. Mike: 'you add in requirements that are never needed', 'SEE HOW MUCH TIME WE HAVE WASTED ON THIS nice-to-have ALREADY'. Apply: put in a plan only what the task or Mike asked for. If a nice-to-have seems worth it, name it as a question for Mike, not as a plan line. Treat Mike's plan approval as approval of the ask, not as a request for every line the session wrote.
+- **Project**: gomion
