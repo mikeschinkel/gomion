@@ -92,3 +92,7 @@ Established 2026-03-19. Bubble Tea v2's renderer does NOT fully clear stale cont
 ### [2026-11-01] Bubble Tea v2 mouse tracking is set on the View
 Established 2026-03-19. v2 moved mouse tracking from program options to the View struct (declarative). Set view.MouseMode = tea.MouseModeAllMotion (every move) or tea.MouseModeCellMotion (drag only). tea.WithMouseAllMotion() / tea.WithMouseCellMotion() program options do NOT exist in v2. For debugging, switch to MouseModeCellMotion or comment out MouseMode to reduce noise.
 - **Project**: gomion
+
+### [2026-11-01] ModuleScope decides which module owns a path
+Established 2026-03-17. gompkg/module_scope.go is the single source of truth for 'does path P belong to module M?'. Use FSScopeSource (filesystem walk) for dirty checks; GraphScopeSource misses physical submodules not in the dependency graph. CommitsSinceTag pathspecs need BOTH a positive pathspec AND :! exclusions for nested submodules.
+- **Project**: gomion
