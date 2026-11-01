@@ -36,3 +36,7 @@ Write Endless verification suites as .endless/tasks/e-NNNN/verify.toml ([[check]
 ### [2026-11-01] lipgloss v2 Width/Height include borders and padding
 Established 2026-03-18. In lipgloss v2, Width(w) and Height(h) are the TOTAL rendered size INCLUDING borders AND padding. Content area = Width - horizontalBorders - horizontalPadding. This differs from v1, where Width excluded borders. Verified in lipgloss v2 source (style.go lines 407-408: width -= horizontalBorderSize). Text wraps at Width - borders - padding (line 413: wrapAt := width - leftPadding - rightPadding). Common mistake: Width(contentWidth + padding) should be Width(contentWidth + padding + borders). With RoundedBorder + Padding(1): Width(content + 4) (borders=2 + padding=2).
 - **Project**: gomion
+
+### [2026-11-01] lipgloss v1.1.0 NoColor is a type
+lipgloss.NoColor is a type (NoColor{}), not a value. Use a type assertion: _, isNoColor := style.GetForeground().(lipgloss.NoColor). GetForeground() returns the lipgloss.TerminalColor interface; compare with a type assertion, not !=.
+- **Project**: gomion
