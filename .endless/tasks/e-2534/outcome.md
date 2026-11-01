@@ -54,3 +54,7 @@ None filed. The one-directory choice is E-2540's implementation; the scope-creep
 ## Lessons recorded
 
 Two, in gomion's .endless/LESSONS.md: do not add requirements nobody asked for, and a plan line Mike approved is not consent; in Mike's code, Args means the raw argument vector including flags.
+
+## Added after the synthesis: one positional per command
+
+Mike set a go-cliutil invariant: a command takes at most one positional argument, either a scalar or a variadic tail, never two or more distinct positionals. Extra values of other kinds are flags. His reason: multiple positionals make command evolution very difficult, since adding, reordering or removing one silently changes what every caller means, while flags are named and order-free. He named the shape to avoid, `task plan approve <task_id> <plan_item_no...>`, and the shape he wants, `task plan approve <task_id> --items <plan_item_no...>`. Filed as a go-cliutil decision linked to E-2544, which it simplifies: a command declares at most one ArgDef, so the handler's positional input is one value or one tail. The Endless example is Endless's own command, not go-cliutil's; Mike expressed a preference about it but did not ask for a change, so no Endless task is filed.
