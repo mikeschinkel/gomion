@@ -1,0 +1,9 @@
+Found 2026-11-01 by go-cliutil E-2469, the first task to run `gomion repo setup` for real. gomion E-2454 added the command and tested its Go function `RunRepoSetup` directly, never the command.
+
+`gommod/gomcmds/repo_setup_cmd.go` (`runRepoSetup`) reads its repo directories from `c.Args`. In go-cliutil, `CmdRunnerArgs.Args` is the raw command line: `RunCmd` hands the handler the same slice `ParseCmd` received, so for `gomion repo setup --check` it holds `repo`, `setup` and `--check`. That is true on go-cliutil main and in v0.4.0, and gomion's `help` command relies on it. Positional arguments reach a handler through the `ArgDef.String` pointer that `AssignArgs` fills, which is how gomion's `plan` and `verify` commands read theirs. The repo commands declare that pointer (`repoDirArgDefs`) and never read it.
+
+Result: every word on the command line is treated as a repo directory, `git rev-parse --show-toplevel` is run in `<cwd>/repo`, `<cwd>/setup` and `<cwd>/--check`, and the command fails with "repo root; git command failed" in every form, with or without `--check` or a directory. `gomion repo workflows` shares `runRepoSetup` and fails the same way.
+
+Things to settle: whether a repo command takes one directory (read `*dir`, matching `plan` and `verify`) or stays repeatable, which needs go-cliutil to expose the remaining positional arguments after `AssignArgs`; and whether the command should get a test that runs it through `cliutil.CmdRunner`, since the unit tests passed while the command never worked.
+
+Twelve adopt-workflows tasks (go-cfgstore E-2464, go-doterr E-2465, go-logutil E-2466, go-testutil E-2467, go-cliutil E-2469, go-diffutils E-2470, go-dt E-2471, go-fsfix E-2472, go-jsontest E-2473, go-jsonxtractr E-2474, go-pathvars E-2475, go-tealeaves E-2478) cannot start until it runs.
