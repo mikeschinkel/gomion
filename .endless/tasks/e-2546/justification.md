@@ -1,0 +1,1 @@
+Mike chose on 2026-11-02 to put reusable packages ahead of finishing E-2540; the requirements are his to set and feed the go-fsfix and go-gitutil brainstorms
