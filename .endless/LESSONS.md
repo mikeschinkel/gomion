@@ -120,3 +120,7 @@ In gomion E-2540 planning (2026-11-02) Mike found the fixture helper the E-2454 
 ### [2026-11-02] Mike's request overrides task scoping; never argue an out-of-scope line against something he asks for
 In gomion E-2540 planning (2026-11-02) the session listed migrating gompkg's fixture helper to go-fsfix as out of scope; Mike: 'No: In scope', and 'if I say we address it THEN my request OVERRIDES task scoping. (ALWAYS, BTW.)'. A plan's exclusion lines and a task's scope are the session's proposal, not authority over Mike. Apply: when Mike asks for something a plan marked out of scope, do it or plan it; do not cite the exclusion back at him.
 - **Project**: gomion
+
+### [2026-11-02] No package-level mutable variables as test doubles, and do not mock git
+In gomion E-2540 planning (2026-11-02) the session recommended a package-level function variable in gomcmds that tests swap for a recorder. Mike: 'A mutable package variable in production code makes A a non-starter, and mocking Git means we will absolutely miss edge cases such as permissions issues'. He chose running the real handler on a real fixture repo. Apply: in Mike's Go projects, do not propose swappable package variables as seams; inject through args structs or run the real thing on a fixture. Git in particular is exercised for real, with fixture repos, not doubled.
+- **Project**: gomion
