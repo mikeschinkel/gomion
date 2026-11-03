@@ -1,0 +1,1 @@
+Mike wants go.work on only while developing across repos, since leaving it on means builds can pass on unpublished code, and removing replace directives from go.mod makes it the way to do that. This covers default-branch checkouts; task worktrees across repos are a separate concern.
