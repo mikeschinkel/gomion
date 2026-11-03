@@ -124,3 +124,7 @@ In gomion E-2540 planning (2026-11-02) the session listed migrating gompkg's fix
 ### [2026-11-02] No package-level mutable variables as test doubles, and do not mock git
 In gomion E-2540 planning (2026-11-02) the session recommended a package-level function variable in gomcmds that tests swap for a recorder. Mike: 'A mutable package variable in production code makes A a non-starter, and mocking Git means we will absolutely miss edge cases such as permissions issues'. He chose running the real handler on a real fixture repo. Apply: in Mike's Go projects, do not propose swappable package variables as seams; inject through args structs or run the real thing on a fixture. Git in particular is exercised for real, with fixture repos, not doubled.
 - **Project**: gomion
+
+### [2026-11-02] Code Mike hands over as a starting point is incomplete, not buggy; do not call its gaps defects
+On 2026-11-02 Mike moved his own partial StdIO edits onto task branches and the session described two nil dereferences in his go-cliutil writer.go as 'defects' and 'a defect in the edit'. Mike: 'I handed that code to you as incomplete for you to complete; bugs would imply we thought the code was finished; it never was.' Apply: when Mike hands over work in progress, describe what remains as the work to complete, not as bugs or defects; reserve those words for code that was believed finished.
+- **Project**: gomion
