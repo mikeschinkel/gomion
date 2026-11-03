@@ -16,5 +16,5 @@ Provisional, attached on 2026-11-02 so the task worktree could be created and ca
 
 ## Open
 
-- The exact shape of `RunCLIArgs`, including whether an exit handler is injected or only an exit code returned.
+- The exact shape of `RunCLIArgs`. Settled with Mike on 2026-11-02: RunCLI returns the exit code and main is `os.Exit(gommod.RunCLI(os.Args, gommod.RunCLIArgs{...}))`, because RunCLI already maps every failure to its go-cliutil exit code and prints the message itself, so main has nothing to decide. An injected exit handler is wanted only if main ever needs boilerplate after the call, such as a switch on the result.
 - How the end-to-end test isolates the config directory.
