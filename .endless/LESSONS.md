@@ -144,3 +144,7 @@ While writing E-2548's open questions (go-gitutil operations), Claude framed whe
 ### [2026-11-05] Graph intensity: all copies of an id draw alike
 While planning E-2357 (session-status graph dimming) I kept the existing rule that a task id drawn a second time in the graph draws dim. Mike rejected it: a reader may see only one copy and get the wrong impression, so every copy of an id must draw the same, bright or dim as the task's own state dictates. Intensity in the graph means 'needs work' (bright) versus 'landed or handled elsewhere' (dim); repetition is not a reason to dim.
 - **Project**: gomion
+
+### [2026-11-05] Describe code behaviour in the user's terms, not the code's
+While presenting E-2357's open questions I used the graph code's internal word 'seed' for the rows the session-status graph starts drawing from, and wrote 'keep dropping a landed own task' for 'the graph stops showing your own task once it lands'. Mike could not map either phrase to its meaning and called them obtuse. When describing behaviour to Mike, say what the user sees ('your own task disappears from the graph after it lands') rather than borrowing an identifier from the code, and define any code term I must use the first time. Mike also ruled on the substance: a session's own task is the 'You are here' pointer on a mall map; the graph never removes it, it only dims it when the task is terminal.
+- **Project**: gomion
