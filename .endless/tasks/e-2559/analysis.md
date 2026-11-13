@@ -1,0 +1,7 @@
+Planned with Mike in the E-2546 session, 2026-11-12. Mike's answers: one test module per package (ED-1650 as written); unexported names reached through the exported API where possible and a build-tagged wrapper where not, tag `test`; split the unblocked part out.
+
+**Why split.** Most of gommod's test files need no git repository, and only the repo setup test does. The git-backed test waits on go-fsfix's real-repo fixture and go-gitutil's new operations; the rest waited for nothing. The unblocked half is where the module layout, go.work entries, the tag and the run command get established; this task then drops one file into a module that already exists. The cost is that two branches touch go.work; this one rebases.
+
+**Why gitutils' tests are not here.** gomion is deleting gommod/gitutils in favour of go-gitutil, so its tests belong in go-gitutil's test module, not in a gomion module that would vanish.
+
+**Audit of the in-package files** (2026-11-05, by name matching against the package's unexported declarations): the gompkg module-scope, replace-management and repo-setup tests and gitutils' worktree test reach no unexported name; gitutils' diff parser test calls an unexported block extractor; gompkg's commit-review test calls unexported helpers; goutils' replace test calls an unexported path check; gomtui's export_test.go exposes unexported fields to the external tests. The implementer re-checks when moving.
