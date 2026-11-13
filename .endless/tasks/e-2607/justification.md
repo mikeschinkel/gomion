@@ -1,0 +1,1 @@
+Which projects carry plural names is unknown until surveyed, and each rename is its own project's task, so the survey cannot be inline in one rename task
