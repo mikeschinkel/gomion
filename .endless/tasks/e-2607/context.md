@@ -1,0 +1,1 @@
+Decision in go-gitutil brainstorm E-2548: go-pkgs standardizes on singular util. Known so far: go-diffutils (repo and package), go-gitutil's package gitutils (renamed in E-2600), gomion's gommod/goutils (becomes go-goutil). Consumers' import paths change with each rename.
