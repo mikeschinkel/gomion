@@ -1,0 +1,1 @@
+Mike chose on 2026-11-12 to extract all of gommod/goutils into go-goutil, not only its go.mod handling. E-2608 (go-goutil) does the extraction and E-2601 (gomion) switches the import. The go.mod content builder this task also asked for is filed in go-goutil as E-2612, blocked by E-2608.
