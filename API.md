@@ -1,11 +1,6 @@
 # Repo: `gomion`
 - Path: `~/Projects/gomion`
 
-## Module: `./cmd/color-viewer`
-
-### Package: `color-viewer`
-- Path: `./cmd/color-viewer`
-
 ## Module: `./cmd/gomion`
 
 ### Package: `cli`
