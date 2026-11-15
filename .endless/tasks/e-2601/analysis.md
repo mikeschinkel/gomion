@@ -1,0 +1,8 @@
+Call-site edits decided while planning E-2608 (go-goutil) with Mike on 2026-11-14, beyond the import switch. go-goutil leaves these out on purpose, so gomion absorbs them:
+
+- `goutils.FindRepoRoot(dir)` at 8 sites (gogit/module_graph.go, gompkg/plan.go, update.go, module_spec.go, engine.go ×2, find_go_mods.go) becomes `gitutil.FindRepoRoot(ctx, dir, nil)`. The goutils version tested `.git` with DirPath.Exists, false for a file, so it failed in linked worktrees.
+- `goutils.DefaultTUITimeout` (gomtui/command_invoker.go) and `goutils.DefaultCLITimeout` (gomcmds/verify_cmd.go) move to gomcfg; goutil keeps only DefaultTimeout.
+- `moduleDirs.DirPath()` in gogit/repo.go RequireDirs becomes `moduleDirs.DirPaths()[0]`; the method is deleted (its one caller is already inside `case 1:`).
+- Commit signals: `goutils.AnalyzeCommitMessages`, `ClassifyCommitSubject`, `CommitSignalType` and `CommitMessageFindings` are gone. gitutil gains `SummarizeCommitSignals(entries, nil)` returning `CommitSignals{Highest, Breaking, Feat, Fix, Total}` (go-gitutil E-2624); gomion writes `findingFromCommitSignals(gitutil.CommitSignals) goutil.FindingType` (breaking → FindingBreaking, feat or fix → FindingLikelyCompatible, none → FindingUnknown, Total 0 → FindingNoChanges) in gompkg or precommit where the result is consumed.
+- `goutils.ModulePath` becomes `dt.ModulePath` (go-dt E-2622); IsRoot and LooksPublishable are goutil functions unless go-dt provides them.
+- StageModuleFiles sites: `goutil.FindNestedModules(dir, nil)` returns `[]dt.RelDirPath`; where git's ignore view matters, filter with `repo.Ignored(ctx, nested)` (go-gitutil E-2625), then `repo.UnstageAll` and `repo.Add(ctx, &gitutil.AddArgs{All: true, Exclude: nested})`.
