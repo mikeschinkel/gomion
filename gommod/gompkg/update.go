@@ -8,6 +8,7 @@ import (
 	"github.com/mikeschinkel/go-cliutil"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
+	"github.com/mikeschinkel/gomion/gommod/goutils"
 )
 
 // UpdateRepoRequiresArgs contains arguments for updating repo requires
@@ -70,7 +71,7 @@ func UpdateRepoRequires(args *UpdateRepoRequiresArgs) (result *UpdateRepoRequire
 	}
 
 	// Find repo root from the specified directory
-	repoRoot, err = FindRepoRoot(dirPath)
+	repoRoot, err = goutils.FindRepoRoot(dirPath)
 	if err != nil {
 		err = fmt.Errorf("finding repo root from %s: %w", dirPath, err)
 		goto end

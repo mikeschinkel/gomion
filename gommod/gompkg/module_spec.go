@@ -5,6 +5,7 @@ import (
 
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
+	"github.com/mikeschinkel/gomion/gommod/goutils"
 )
 
 // ModuleSpec is a type for Go modules that may '*' or '?' character for matching said modules
@@ -90,7 +91,7 @@ func (moduleSpecs ModuleSpecs) ScanDir(scanDir dt.DirPath, currentRepo dt.DirPat
 		moduleDir = goModPath.Dir()
 
 		// Find repo root
-		repoRoot, err = FindRepoRoot(moduleDir)
+		repoRoot, err = goutils.FindRepoRoot(moduleDir)
 		if err != nil {
 			err = nil
 			continue // Skip if not a git repo

@@ -140,7 +140,7 @@ func (e *ReleaseEngine) Run(ctx context.Context) (result *EngineResult, err erro
 	}
 
 	// Ensure we're in a repository
-	repoDir, err = FindRepoRoot(repoDir)
+	repoDir, err = goutils.FindRepoRoot(repoDir)
 	if err != nil {
 		goto end
 	}
@@ -209,7 +209,7 @@ func (e *ReleaseEngine) Run(ctx context.Context) (result *EngineResult, err erro
 
 	// Populate result with leaf information
 	result.LeafModuleDir = leafModuleDir
-	result.LeafRepoDir, err = FindRepoRoot(leafModuleDir)
+	result.LeafRepoDir, err = goutils.FindRepoRoot(leafModuleDir)
 	if err != nil {
 		goto end
 	}

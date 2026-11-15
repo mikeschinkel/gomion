@@ -12,6 +12,7 @@ import (
 	"github.com/mikeschinkel/go-dt/dtx"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
 	"github.com/mikeschinkel/gomion/gommod/gomion"
+	"github.com/mikeschinkel/gomion/gommod/goutils"
 )
 
 var ErrFailedToCheckGitStatus = errors.New("failed to check git status")
@@ -173,9 +174,9 @@ func maybeSkipEntry(ctx context.Context, root dt.DirPath, de *dt.DirEntry, repoD
 	moduleDir = path.Dir()
 
 	// Find repo root
-	repoRoot, err = FindRepoRoot(moduleDir)
+	repoRoot, err = goutils.FindRepoRoot(moduleDir)
 	switch {
-	case errors.Is(err, ErrRepoRootNotFound):
+	case errors.Is(err, goutils.ErrRepoRootNotFound):
 		// Not in a git repo, include the module
 		err = nil
 		skip = false

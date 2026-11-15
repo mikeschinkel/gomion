@@ -11,6 +11,7 @@ import (
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-dt/dtx"
 	"github.com/mikeschinkel/gomion/gommod/gogit"
+	"github.com/mikeschinkel/gomion/gommod/goutils"
 )
 
 // PlanResult contains the results of repository initialization
@@ -74,7 +75,7 @@ func Plan(ctx context.Context, startDir string, args PlanArgs) (result *PlanResu
 
 	// Ensure our start directory is actually a repo directory repoDir will different
 	// from startDir and still be a repo is the repo is a parent dir of startDir.
-	repoDir, err = FindRepoRoot(repoDir)
+	repoDir, err = goutils.FindRepoRoot(repoDir)
 	if err != nil {
 		goto end
 	}
