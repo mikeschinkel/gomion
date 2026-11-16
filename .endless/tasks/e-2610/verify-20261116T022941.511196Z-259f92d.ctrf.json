@@ -1,0 +1,189 @@
+{
+  "reportFormat": "CTRF",
+  "specVersion": "0.2.0",
+  "results": {
+    "tool": {
+      "name": "endless"
+    },
+    "summary": {
+      "tests": 21,
+      "passed": 21,
+      "failed": 0,
+      "skipped": 0,
+      "pending": 0,
+      "other": 0,
+      "start": 1794796148884,
+      "stop": 1794796181499
+    },
+    "tests": [
+      {
+        "name": "askai test module passes with -tags test",
+        "status": "passed",
+        "duration": 1781,
+        "labels": {
+          "check": "askai test module passes with -tags test"
+        }
+      },
+      {
+        "name": "gogit test module passes with -tags test",
+        "status": "passed",
+        "duration": 927,
+        "labels": {
+          "check": "gogit test module passes with -tags test"
+        }
+      },
+      {
+        "name": "gomcfg test module passes with -tags test",
+        "status": "passed",
+        "duration": 1597,
+        "labels": {
+          "check": "gomcfg test module passes with -tags test"
+        }
+      },
+      {
+        "name": "gompkg test module passes with -tags test",
+        "status": "passed",
+        "duration": 6597,
+        "labels": {
+          "check": "gompkg test module passes with -tags test"
+        }
+      },
+      {
+        "name": "gomtui test module passes with -tags test",
+        "status": "passed",
+        "duration": 2670,
+        "labels": {
+          "check": "gomtui test module passes with -tags test"
+        }
+      },
+      {
+        "name": "goutils test module passes with -tags test",
+        "status": "passed",
+        "duration": 466,
+        "labels": {
+          "check": "goutils test module passes with -tags test"
+        }
+      },
+      {
+        "name": "gommod's remaining tests pass",
+        "status": "passed",
+        "duration": 2778,
+        "labels": {
+          "check": "gommod's remaining tests pass"
+        }
+      },
+      {
+        "name": "test/ module still passes",
+        "status": "passed",
+        "duration": 10282,
+        "labels": {
+          "check": "test/ module still passes"
+        }
+      },
+      {
+        "name": "make work-use adds exactly the gommod/*/test modules to go.work",
+        "status": "passed",
+        "duration": 170,
+        "labels": {
+          "check": "make work-use adds exactly the gommod/*/test modules to go.work"
+        }
+      },
+      {
+        "name": "each test module names its path and replaces gommod with ../..",
+        "status": "passed",
+        "duration": 100,
+        "labels": {
+          "check": "each test module names its path and replaces gommod with ../.."
+        }
+      },
+      {
+        "name": "only git-backed and gitutils tests remain outside test modules",
+        "status": "passed",
+        "duration": 10,
+        "labels": {
+          "check": "only git-backed and gitutils tests remain outside test modules"
+        }
+      },
+      {
+        "name": "every moved test file is an external \u003cpkg\u003e_test package",
+        "status": "passed",
+        "duration": 136,
+        "labels": {
+          "check": "every moved test file is an external \u003cpkg\u003e_test package"
+        }
+      },
+      {
+        "name": "gomtui's export_test.go is gone, replaced by a test-tagged file",
+        "status": "passed",
+        "duration": 5,
+        "labels": {
+          "check": "gomtui's export_test.go is gone, replaced by a test-tagged file"
+        }
+      },
+      {
+        "name": "without -tags test, gomtui's test module cannot see the wrappers",
+        "status": "passed",
+        "duration": 481,
+        "labels": {
+          "check": "without -tags test, gomtui's test module cannot see the wrappers"
+        }
+      },
+      {
+        "name": "no moved test writes temp dirs by hand",
+        "status": "passed",
+        "duration": 10,
+        "labels": {
+          "check": "no moved test writes temp dirs by hand"
+        }
+      },
+      {
+        "name": "make test runs every module with -tags test",
+        "status": "passed",
+        "duration": 16,
+        "labels": {
+          "check": "make test runs every module with -tags test"
+        }
+      },
+      {
+        "name": "CLAUDE.md names make test",
+        "status": "passed",
+        "duration": 5,
+        "labels": {
+          "check": "CLAUDE.md names make test"
+        }
+      },
+      {
+        "name": "gommod/go.mod requires no test-only module",
+        "status": "passed",
+        "duration": 5,
+        "labels": {
+          "check": "gommod/go.mod requires no test-only module"
+        }
+      },
+      {
+        "name": "gommod builds",
+        "status": "passed",
+        "duration": 233,
+        "labels": {
+          "check": "gommod builds"
+        }
+      },
+      {
+        "name": "gommod vets, with and without the test tag",
+        "status": "passed",
+        "duration": 557,
+        "labels": {
+          "check": "gommod vets, with and without the test tag"
+        }
+      },
+      {
+        "name": "cmd/gomion builds",
+        "status": "passed",
+        "duration": 3774,
+        "labels": {
+          "check": "cmd/gomion builds"
+        }
+      }
+    ]
+  }
+}
