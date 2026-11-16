@@ -31,7 +31,9 @@ Gomion is a TUI CLI for Go developers to manage commits and version tagging for 
 
 ## Development Commands
 
-To be determined
+- `make test` — runs every test with `-tags test`: gommod, each per-package
+  test module (`gommod/<pkg>/test`) and `test/`. Use it rather than a bare
+  `go test`, which skips the `test` tag the per-package modules need.
 
 ## Architecture
 
@@ -40,6 +42,7 @@ This project uses Go workspaces (go.work) with multiple modules:
 - **cmd/gomion** — CLI binary entry point
 - **gommod** — Core library module (all packages)
 - **test** — Integration test module
+- **gommod/<pkg>/test** — One test module per gommod package that has tests (see `gommod/<pkg>/test/` under Package Responsibilities)
 
 **Important**: Each module has its own go.mod. Use `go work sync` after modifying dependencies.
 
@@ -96,6 +99,18 @@ cmd/gomion/main.go
 - Tests MUST NOT use `testify`
 - Tests MUST use functionality in `go-testutil`, `go-fsfix`
 - Tests MUST NOT duplicate functionality in `go-testutil`, `go-fsfix`
+
+**`gommod/<pkg>/test/`**
+- One test module per gommod package that has tests, module path
+  `github.com/mikeschinkel/gomion/gommod/<pkg>/test`, listed in go.work
+- Test files use package `<pkg>_test` and import the package by path, so
+  gommod/go.mod requires no test-only module (go-fsfix, go-testutil)
+- A test reaches behaviour through the package's exported API; where it
+  cannot, an exported wrapper lives beside the package code in a file marked
+  `//go:build test` (e.g. `gommod/gomtui/test_exports.go`)
+- Run with `make test`, which passes `-tags test`
+- Exceptions still beside the code: tests that create a git repository
+  (`gompkg/repo_setup_test.go`) and `gommod/gitutils`' tests
 
 **`gommod/gomion/`**
 - Shared types: `Config`, `Options`, constants

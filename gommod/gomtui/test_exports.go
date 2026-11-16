@@ -1,3 +1,5 @@
+//go:build test
+
 package gomtui
 
 import (
@@ -5,8 +7,8 @@ import (
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
 )
 
-// Test accessors for unexported fields.
-// Used by gomtui_test and test_test packages.
+// Test accessors for unexported fields, compiled only under build tag test
+// so gomtui's test module (gomtui/test) can reach them.
 
 func (m DiffPaneModel) GetCursorLine() int {
 	return m.cursorLine

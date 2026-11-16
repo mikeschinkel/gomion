@@ -1,4 +1,4 @@
-package gompkg
+package gompkg_test
 
 import (
 	"strings"
@@ -6,11 +6,12 @@ import (
 
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/gomion/gommod/gitutils"
+	"github.com/mikeschinkel/gomion/gommod/gompkg"
 )
 
 func TestBuildGroupingPrompt(t *testing.T) {
-	req := GroupingRequest{
-		Files: []GroupingFileInfo{
+	req := gompkg.GroupingRequest{
+		Files: []gompkg.GroupingFileInfo{
 			{
 				Path:        "foo/bar.go",
 				Status:      "modified",
@@ -26,7 +27,7 @@ func TestBuildGroupingPrompt(t *testing.T) {
 		ContextPrompt: "",
 	}
 
-	prompt := BuildGroupingPrompt(req)
+	prompt := gompkg.BuildGroupingPrompt(req)
 
 	if !strings.Contains(prompt, "foo/bar.go") {
 		t.Error("Prompt should contain file path")
@@ -46,8 +47,8 @@ func TestBuildGroupingPrompt(t *testing.T) {
 }
 
 func TestBuildGroupingPromptWithContext(t *testing.T) {
-	req := GroupingRequest{
-		Files: []GroupingFileInfo{
+	req := gompkg.GroupingRequest{
+		Files: []gompkg.GroupingFileInfo{
 			{
 				Path:       "foo/bar.go",
 				Status:     "modified",
@@ -57,7 +58,7 @@ func TestBuildGroupingPromptWithContext(t *testing.T) {
 		ContextPrompt: "Group by feature area",
 	}
 
-	prompt := BuildGroupingPrompt(req)
+	prompt := gompkg.BuildGroupingPrompt(req)
 
 	if !strings.Contains(prompt, "Additional context from user:") {
 		t.Error("Prompt should include context header")
@@ -86,7 +87,7 @@ func TestParseGroupingResponse_Valid(t *testing.T) {
 }
 That's my analysis.`
 
-	take, err := ParseGroupingResponse(response, "")
+	take, err := gompkg.ParseGroupingResponse(response, "")
 	if err != nil {
 		t.Fatalf("ParseGroupingResponse failed: %v", err)
 	}
@@ -95,7 +96,7 @@ That's my analysis.`
 		t.Fatal("Expected take, got nil")
 	}
 
-	if take.Source != ClaudeSource {
+	if take.Source != gompkg.ClaudeSource {
 		t.Errorf("Source = %v, want ClaudeSource", take.Source)
 	}
 
@@ -134,12 +135,12 @@ func TestParseGroupingResponse_WithContext(t *testing.T) {
 
 	contextPrompt := "Group by module"
 
-	take, err := ParseGroupingResponse(response, contextPrompt)
+	take, err := gompkg.ParseGroupingResponse(response, contextPrompt)
 	if err != nil {
 		t.Fatalf("ParseGroupingResponse failed: %v", err)
 	}
 
-	if take.Source != ClaudeSource {
+	if take.Source != gompkg.ClaudeSource {
 		t.Errorf("Source = %v, want ClaudeSource", take.Source)
 	}
 
@@ -155,7 +156,7 @@ func TestParseGroupingResponse_WithContext(t *testing.T) {
 func TestParseGroupingResponse_NoJSON(t *testing.T) {
 	response := "I cannot provide a suggestion without more context."
 
-	_, err := ParseGroupingResponse(response, "")
+	_, err := gompkg.ParseGroupingResponse(response, "")
 	if err == nil {
 		t.Fatal("Expected error for response without JSON")
 	}
@@ -176,7 +177,7 @@ func TestParseGroupingResponse_InvalidJSON(t *testing.T) {
   ]
 }`
 
-	_, err := ParseGroupingResponse(response, "")
+	_, err := gompkg.ParseGroupingResponse(response, "")
 	if err == nil {
 		t.Fatal("Expected error for invalid JSON")
 	}
@@ -186,7 +187,7 @@ func TestParseGroupingResponse_InvalidJSON(t *testing.T) {
 	}
 }
 
-func TestGenerateBatchLabel(t *testing.T) {
+func TestParseGroupingResponse_Label(t *testing.T) {
 	tests := []struct {
 		name          string
 		contextPrompt string
@@ -211,16 +212,19 @@ func TestGenerateBatchLabel(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			label := generateBatchLabel(tt.contextPrompt)
-			if label != tt.expectedLabel {
-				t.Errorf("generateBatchLabel(%q) = %q, want %q",
-					tt.contextPrompt, label, tt.expectedLabel)
+			take, err := gompkg.ParseGroupingResponse(`{"groups": []}`, tt.contextPrompt)
+			if err != nil {
+				t.Fatalf("ParseGroupingResponse failed: %v", err)
+			}
+			if take.Label != tt.expectedLabel {
+				t.Errorf("ParseGroupingResponse(_, %q).Label = %q, want %q",
+					tt.contextPrompt, take.Label, tt.expectedLabel)
 			}
 		})
 	}
 }
 
-func TestFormatBlockCount(t *testing.T) {
+func TestBuildGroupingPrompt_BlockCount(t *testing.T) {
 	tests := []struct {
 		count    int
 		expected string
@@ -233,17 +237,22 @@ func TestFormatBlockCount(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		result := formatBlockCount(tt.count)
-		if result != tt.expected {
-			t.Errorf("formatBlockCount(%d) = %q, want %q", tt.count, result, tt.expected)
+		prompt := gompkg.BuildGroupingPrompt(gompkg.GroupingRequest{
+			Files: []gompkg.GroupingFileInfo{
+				{Path: "foo.go", Status: "modified", BlockCount: tt.count},
+			},
+		})
+		want := "- foo.go (modified, " + tt.expected + ")\n"
+		if !strings.Contains(prompt, want) {
+			t.Errorf("BuildGroupingPrompt with BlockCount %d: prompt lacks %q", tt.count, want)
 		}
 	}
 }
 
 func TestSummarizeBlocks(t *testing.T) {
-	blockInfo := &FileBlockInfo{
+	blockInfo := &gompkg.FileBlockInfo{
 		FilePath: dt.RelFilepath("test.go"),
-		Blocks: []*ChangeBlockInfo{
+		Blocks: []*gompkg.ChangeBlockInfo{
 			{
 				Index:       1,
 				Type:        gitutils.LinesAdded,
@@ -262,7 +271,7 @@ func TestSummarizeBlocks(t *testing.T) {
 		},
 	}
 
-	summary := SummarizeBlocks(blockInfo)
+	summary := gompkg.SummarizeBlocks(blockInfo)
 
 	if !strings.Contains(summary, "+7 lines") {
 		t.Errorf("Summary should contain added lines count, got: %q", summary)
@@ -282,9 +291,9 @@ func TestSummarizeBlocks(t *testing.T) {
 }
 
 func TestSummarizeBlocks_OnlyAdditions(t *testing.T) {
-	blockInfo := &FileBlockInfo{
+	blockInfo := &gompkg.FileBlockInfo{
 		FilePath: dt.RelFilepath("test.go"),
-		Blocks: []*ChangeBlockInfo{
+		Blocks: []*gompkg.ChangeBlockInfo{
 			{
 				Index:       1,
 				Type:        gitutils.LinesAdded,
@@ -293,7 +302,7 @@ func TestSummarizeBlocks_OnlyAdditions(t *testing.T) {
 		},
 	}
 
-	summary := SummarizeBlocks(blockInfo)
+	summary := gompkg.SummarizeBlocks(blockInfo)
 
 	if summary != "+5 lines in 1 blocks" {
 		t.Errorf("Summary = %q, want %q", summary, "+5 lines in 1 blocks")
@@ -301,10 +310,10 @@ func TestSummarizeBlocks_OnlyAdditions(t *testing.T) {
 }
 
 func TestBuildGroupingRequest(t *testing.T) {
-	fileBlocks := map[dt.RelFilepath]*FileBlockInfo{
+	fileBlocks := map[dt.RelFilepath]*gompkg.FileBlockInfo{
 		"foo/bar.go": {
 			FilePath: dt.RelFilepath("foo/bar.go"),
-			Blocks: []*ChangeBlockInfo{
+			Blocks: []*gompkg.ChangeBlockInfo{
 				{
 					Index:       1,
 					Type:        gitutils.LinesAdded,
@@ -319,7 +328,7 @@ func TestBuildGroupingRequest(t *testing.T) {
 		},
 		"baz/qux.go": {
 			FilePath: dt.RelFilepath("baz/qux.go"),
-			Blocks: []*ChangeBlockInfo{
+			Blocks: []*gompkg.ChangeBlockInfo{
 				{
 					Index:       1,
 					Type:        gitutils.LinesAdded,
@@ -330,7 +339,7 @@ func TestBuildGroupingRequest(t *testing.T) {
 	}
 
 	contextPrompt := "Test context"
-	req := BuildGroupingRequest(fileBlocks, contextPrompt)
+	req := gompkg.BuildGroupingRequest(fileBlocks, contextPrompt)
 
 	if req.ContextPrompt != contextPrompt {
 		t.Errorf("ContextPrompt = %q, want %q", req.ContextPrompt, contextPrompt)

@@ -1,21 +1,22 @@
-package gompkg
+package gompkg_test
 
 import (
 	"testing"
 
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/gomion/gommod/gogit"
+	"github.com/mikeschinkel/gomion/gommod/gompkg"
 )
 
 func TestPlanFilesetScopeSource(t *testing.T) {
-	filesets := []*PlanFileset{
+	filesets := []*gompkg.PlanFileset{
 		{RelPath: ""},
 		{RelPath: "gommod"},
 		{RelPath: "gommod/gompkg"},
 		{RelPath: "cmd/gomion"},
 		{RelPath: "test"},
 	}
-	source := &PlanFilesetScopeSource{Filesets: filesets}
+	source := &gompkg.PlanFilesetScopeSource{Filesets: filesets}
 
 	// From root: should exclude all non-root modules
 	rootExcludes := source.NestedModulePaths("")
@@ -40,12 +41,12 @@ func TestPlanFilesetScopeSource(t *testing.T) {
 }
 
 func TestComputeModuleScope(t *testing.T) {
-	filesets := []*PlanFileset{
+	filesets := []*gompkg.PlanFileset{
 		{RelPath: ""},
 		{RelPath: "lib"},
 		{RelPath: "lib/test"},
 	}
-	source := &PlanFilesetScopeSource{Filesets: filesets}
+	source := &gompkg.PlanFilesetScopeSource{Filesets: filesets}
 
 	scope := gogit.ComputeModuleScope("lib", source)
 
@@ -69,13 +70,13 @@ func TestComputeModuleScope(t *testing.T) {
 }
 
 func TestComputeCommitGroupScope(t *testing.T) {
-	filesets := []*PlanFileset{
+	filesets := []*gompkg.PlanFileset{
 		{RelPath: ""},
 		{RelPath: "lib"},
 		{RelPath: "lib/test"},
 		{RelPath: "cmd"},
 	}
-	source := &PlanFilesetScopeSource{Filesets: filesets}
+	source := &gompkg.PlanFilesetScopeSource{Filesets: filesets}
 
 	group := gogit.ComputeCommitGroupScope(
 		[]dt.RelDirPath{"lib", "cmd"},

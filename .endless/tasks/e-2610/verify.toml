@@ -1,0 +1,142 @@
+# Verification suite for E-2610: move every gommod test that creates no git
+# repository into a per-package test module (gommod/<pkg>/test), run them
+# with build tag test, and keep test-only modules out of gommod/go.mod.
+#
+# DO NOT EDIT unless you ARE E-2610.
+#
+# The go commands run through go.sh, beside this file: from a worktree,
+# plain `go` picks up main's go.work and the relative replace paths resolve
+# at the wrong depth. go.sh explains.
+
+schema = 1
+task   = "E-2610"
+
+# ── The task's own tests first, fail-fast ──────────────────────────────
+
+# askai runs with neither AI CLI on PATH: its live calls cannot
+# authenticate under the runner's temp HOME, so its provider cases skip.
+[[check]]
+name = "askai test module passes with -tags test"
+sh   = """
+PATH="$(dirname "$(command -v go)"):/usr/bin:/bin" \
+  "$ENDLESS_VERIFY_DIR/go.sh" gommod/askai/test test -count=1 -tags test ./...
+"""
+
+[[check]]
+name = "gogit test module passes with -tags test"
+sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" gommod/gogit/test test -count=1 -tags test ./..."
+
+[[check]]
+name = "gomcfg test module passes with -tags test"
+sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" gommod/gomcfg/test test -count=1 -tags test ./..."
+
+[[check]]
+name = "gompkg test module passes with -tags test"
+sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" gommod/gompkg/test test -count=1 -tags test ./..."
+
+[[check]]
+name = "gomtui test module passes with -tags test"
+sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" gommod/gomtui/test test -count=1 -tags test ./..."
+
+[[check]]
+name = "goutils test module passes with -tags test"
+sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" gommod/goutils/test test -count=1 -tags test ./..."
+
+# The tests left beside the code: gitutils' and gompkg's repo setup test.
+[[check]]
+name = "gommod's remaining tests pass"
+sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" gommod test -count=1 -tags test ./gitutils/ ./gompkg/"
+
+[[check]]
+name = "test/ module still passes"
+sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" test test -count=1 ./..."
+
+# ── P1: one module per package, all in go.work ─────────────────────────
+
+[[check]]
+name = "go.work lists exactly the gommod/*/test modules that exist"
+sh   = """
+set -e
+want="$(ls -d gommod/*/test/go.mod | sed 's#/go.mod##' | sort | tr '\\n' ' ')"
+got="$(grep -oE '\\./gommod/[a-z]+/test' go.work | sed 's#^\\./##' | sort | tr '\\n' ' ')"
+[ "$want" = "$got" ] && echo "$got"
+"""
+equals = "gommod/askai/test gommod/gogit/test gommod/gomcfg/test gommod/gompkg/test gommod/gomtui/test gommod/goutils/test "
+
+[[check]]
+name = "each test module names its path and replaces gommod with ../.."
+sh   = """
+for f in gommod/*/test/go.mod; do
+  pkg="$(basename "$(dirname "$(dirname "$f")")")"
+  grep -qx "module github.com/mikeschinkel/gomion/gommod/$pkg/test" "$f" || echo "bad module line: $f"
+  grep -qx 'replace github.com/mikeschinkel/gomion/gommod => ../..' "$f" || echo "bad gommod replace: $f"
+done
+echo done
+"""
+equals = "done"
+
+# ── P2/P3: only git-backed and gitutils tests remain beside code ───────
+
+[[check]]
+name = "only git-backed and gitutils tests remain outside test modules"
+sh   = "find gommod -name '*_test.go' -not -path '*/test/*' | sort | tr '\\n' ' '"
+equals = "gommod/gitutils/diff_parser_test.go gommod/gitutils/worktree_repo_test.go gommod/gompkg/repo_setup_test.go "
+
+[[check]]
+name = "every moved test file is an external <pkg>_test package"
+sh   = """
+for f in gommod/*/test/*_test.go; do
+  pkg="$(basename "$(dirname "$(dirname "$f")")")"
+  head -1 "$f" | grep -qx "package ${pkg}_test" || echo "wrong package: $f"
+done
+echo done
+"""
+equals = "done"
+
+[[check]]
+name = "gomtui's export_test.go is gone, replaced by a test-tagged file"
+sh   = "test ! -e gommod/gomtui/export_test.go && head -1 gommod/gomtui/test_exports.go"
+equals = "//go:build test"
+
+[[check]]
+name = "without -tags test, gomtui's test module cannot see the wrappers"
+sh   = "! \"$ENDLESS_VERIFY_DIR/go.sh\" gommod/gomtui/test vet ./... 2>/dev/null && echo refused"
+equals = "refused"
+
+# ── P4: go.mod trees via go-fsfix, no hand-rolled temp dirs ────────────
+
+[[check]]
+name = "no moved test writes temp dirs by hand"
+sh   = "grep -rlE 't\\.TempDir\\(|os\\.WriteFile|os\\.MkdirAll|func contains\\(' gommod/*/test | wc -l | tr -d ' '"
+equals = "0"
+
+# ── P5: one documented command ─────────────────────────────────────────
+
+[[check]]
+name = "make test runs every module with -tags test"
+sh   = "make -n test | grep -oE 'gommod/[a-z]+/test|go test -tags test' | sort -u | tr '\\n' ' '"
+equals = "go test -tags test gommod/askai/test gommod/gogit/test gommod/gomcfg/test gommod/gompkg/test gommod/gomtui/test gommod/goutils/test "
+
+[[check]]
+name = "CLAUDE.md names make test"
+sh   = "grep -c '^- `make test` — runs every test with `-tags test`' CLAUDE.md"
+equals = "1"
+
+# ── P6: gommod carries no test-only dependency and still builds ────────
+
+[[check]]
+name = "gommod/go.mod requires no test-only module"
+sh   = "grep -cE 'go-fsfix|go-testutil|testify' gommod/go.mod || true"
+equals = "0"
+
+[[check]]
+name = "gommod builds"
+sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" gommod build ./..."
+
+[[check]]
+name = "gommod vets, with and without the test tag"
+sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" gommod vet ./... && \"$ENDLESS_VERIFY_DIR/go.sh\" gommod vet -tags test ./..."
+
+[[check]]
+name = "cmd/gomion builds"
+sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" cmd/gomion build -o /dev/null ."

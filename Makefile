@@ -12,7 +12,7 @@ help:
 	@echo "  make help         - Show this help message"
 	@echo "  make build        - Build the gomion binary to ./bin/"
 	@echo "  make install      - Install gomion to $(INSTALL_PATH)"
-	@echo "  make test         - Run unit tests"
+	@echo "  make test         - Run unit tests (gommod, gommod/*/test, test) with -tags test"
 	@echo "  make test-all     - Run all tests with coverage and race detection"
 	@echo "  make lint         - Run golangci-lint"
 	@echo "  make fmt          - Format code with gofmt"
@@ -44,12 +44,22 @@ work-sync:
 	@echo "Syncing workspace..."
 	@go work sync
 
-# Run unit tests
+# Per-package test modules (gommod/<pkg>/test), each with its own go.mod.
+# They run with build tag "test", which compiles the exported test wrappers
+# beside the package code (files marked //go:build test).
+TEST_MODULES := $(patsubst %/go.mod,%,$(sort $(wildcard gommod/*/test/go.mod)))
+TEST_TAGS := -tags test
+
+# Run unit tests: gommod, every per-package test module, and test/
 test:
 	@echo "Running tests in gommod..."
-	@cd gommod && $(GO) test -v ./... || exit 1
+	@cd gommod && $(GO) test $(TEST_TAGS) -v ./... || exit 1
+	@for m in $(TEST_MODULES); do \
+		echo "Running tests in $$m..."; \
+		(cd $$m && $(GO) test $(TEST_TAGS) -v ./...) || exit 1; \
+	done
 	@echo "Running tests in test module..."
-	@cd test && $(GO) test -v ./... || exit 1
+	@cd test && $(GO) test $(TEST_TAGS) -v ./... || exit 1
 
 # Run E2E tests (slow, builds binary)
 test-e2e:
@@ -64,9 +74,13 @@ test-update:
 # Run all tests with coverage and race detection
 test-all:
 	@echo "Running tests with coverage in gommod..."
-	@cd gommod && $(GO) test -v -race -coverprofile=coverage.txt -covermode=atomic ./... || exit 1
+	@cd gommod && $(GO) test $(TEST_TAGS) -v -race -coverprofile=coverage.txt -covermode=atomic ./... || exit 1
+	@for m in $(TEST_MODULES); do \
+		echo "Running tests with race detection in $$m..."; \
+		(cd $$m && $(GO) test $(TEST_TAGS) -v -race ./...) || exit 1; \
+	done
 	@echo "Running tests with race detection in test module..."
-	@cd test && $(GO) test -v -race ./... || exit 1
+	@cd test && $(GO) test $(TEST_TAGS) -v -race ./... || exit 1
 	@echo "All tests passed!"
 
 # Run linter
@@ -87,6 +101,10 @@ vet:
 	@cd gommod && $(GO) vet ./... || exit 1
 	@echo "Running go vet in cmd/gomion..."
 	@cd cmd/gomion && $(GO) vet ./... || exit 1
+	@for m in $(TEST_MODULES); do \
+		echo "Running go vet in $$m..."; \
+		(cd $$m && $(GO) vet $(TEST_TAGS) ./...) || exit 1; \
+	done
 
 # Run go mod tidy for all modules
 tidy:
@@ -98,6 +116,10 @@ tidy:
 	@cd cmd/gomion && $(GO) mod tidy || exit 1
 	@echo "Running go mod tidy in test..."
 	@cd test && $(GO) mod tidy || exit 1
+	@for m in $(TEST_MODULES); do \
+		echo "Running go mod tidy in $$m..."; \
+		(cd $$m && $(GO) mod tidy) || exit 1; \
+	done
 
 # Build the gomion binary
 build:

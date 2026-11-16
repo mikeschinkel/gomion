@@ -1,10 +1,10 @@
 package gogit_test
 
 import (
-	"os"
 	"testing"
 
 	"github.com/mikeschinkel/go-dt"
+	"github.com/mikeschinkel/go-fsfix"
 	"github.com/mikeschinkel/go-tealeaves/teatree"
 	"github.com/mikeschinkel/gomion/gommod/gogit"
 )
@@ -193,27 +193,16 @@ func TestCommitGroupScopeContainsFile(t *testing.T) {
 }
 
 func TestFSScopeSource(t *testing.T) {
-	// Use a temp directory with known structure
-	tmpDir := t.TempDir()
-
 	// Create: root/go.mod, root/sub/go.mod, root/sub/nested/go.mod
-	dirs := []string{"", "sub", "sub/nested"}
-	for _, d := range dirs {
-		var dir string
-		if d == "" {
-			dir = tmpDir
-		} else {
-			dir = tmpDir + "/" + d
-			if mkErr := os.MkdirAll(dir, 0755); mkErr != nil {
-				t.Fatalf("mkdir %q: %v", dir, mkErr)
-			}
-		}
-		if writeErr := os.WriteFile(dir+"/go.mod", []byte("module example\n"), 0644); writeErr != nil {
-			t.Fatalf("write go.mod in %q: %v", dir, writeErr)
-		}
-	}
+	goMod := &fsfix.FileFixtureArgs{Content: "module example\n"}
+	root := fsfix.NewRootFixture("gogit-scope")
+	root.AddFileFixture(t, "go.mod", goMod)
+	root.AddFileFixture(t, "sub/go.mod", goMod)
+	root.AddFileFixture(t, "sub/nested/go.mod", goMod)
+	root.Create(t)
+	t.Cleanup(root.Cleanup)
 
-	source := &gogit.FSScopeSource{RepoDir: dt.DirPath(tmpDir)}
+	source := &gogit.FSScopeSource{RepoDir: root.Dir()}
 
 	// From root: should find sub and sub/nested
 	rootExcludes := source.NestedModulePaths("")

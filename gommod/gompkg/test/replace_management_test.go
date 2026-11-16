@@ -1,30 +1,15 @@
-package gompkg
+package gompkg_test
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/mikeschinkel/go-dt"
+	"github.com/mikeschinkel/go-fsfix"
+	"github.com/mikeschinkel/gomion/gommod/gompkg"
 )
 
 func TestSaveAndRemoveExternalReplaces(t *testing.T) {
-	// Create a temp directory structure simulating a repo with a module
-	repoDir := t.TempDir()
-	modDir := filepath.Join(repoDir, "mymod")
-	err := os.MkdirAll(modDir, 0755)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Create an intra-repo directory for the intra-repo replace to point to
-	internalDir := filepath.Join(repoDir, "internal", "pkg")
-	err = os.MkdirAll(internalDir, 0755)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	goModContent := `module example.com/mymod
 
 go 1.22
@@ -40,23 +25,14 @@ replace example.com/internal => ../internal/pkg
 `
 	goSumContent := "example.com/external v1.0.0 h1:abc123=\n"
 
-	goModPath := filepath.Join(modDir, "go.mod")
-	goSumPath := filepath.Join(modDir, "go.sum")
-
-	err = os.WriteFile(goModPath, []byte(goModContent), 0644)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = os.WriteFile(goSumPath, []byte(goSumContent), 0644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// A repo holding a module, plus an intra-repo directory for the
+	// intra-repo replace to point to
+	repoDir, modDir := newReplaceRepo(t, goModContent, goSumContent)
+	goModPath := dt.FilepathJoin(modDir, "go.mod")
+	goSumPath := dt.FilepathJoin(modDir, "go.sum")
 
 	// Save and remove external replaces
-	backup, err := SaveAndRemoveExternalReplaces(
-		dt.DirPath(repoDir),
-		dt.DirPath(modDir),
-	)
+	backup, err := gompkg.SaveAndRemoveExternalReplaces(repoDir, modDir)
 	if err != nil {
 		t.Fatalf("SaveAndRemoveExternalReplaces() error = %v", err)
 	}
@@ -82,7 +58,7 @@ replace example.com/internal => ../internal/pkg
 	}
 
 	// Verify the modified go.mod on disk
-	modifiedBytes, err := os.ReadFile(goModPath)
+	modifiedBytes, err := goModPath.ReadFile()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,13 +74,13 @@ replace example.com/internal => ../internal/pkg
 	}
 
 	// Now restore
-	err = RestoreGoMod(backup)
+	err = gompkg.RestoreGoMod(backup)
 	if err != nil {
 		t.Fatalf("RestoreGoMod() error = %v", err)
 	}
 
 	// Verify go.mod restored
-	restoredMod, err := os.ReadFile(goModPath)
+	restoredMod, err := goModPath.ReadFile()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +89,7 @@ replace example.com/internal => ../internal/pkg
 	}
 
 	// Verify go.sum restored
-	restoredSum, err := os.ReadFile(goSumPath)
+	restoredSum, err := goSumPath.ReadFile()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,35 +99,15 @@ replace example.com/internal => ../internal/pkg
 }
 
 func TestSaveAndRemoveExternalReplaces_NoExternals(t *testing.T) {
-	repoDir := t.TempDir()
-	modDir := filepath.Join(repoDir, "mymod")
-	err := os.MkdirAll(modDir, 0755)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Create intra-repo target
-	internalDir := filepath.Join(repoDir, "internal", "pkg")
-	err = os.MkdirAll(internalDir, 0755)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	goModContent := `module example.com/mymod
 
 go 1.22
 
 replace example.com/internal => ../internal/pkg
 `
-	err = os.WriteFile(filepath.Join(modDir, "go.mod"), []byte(goModContent), 0644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repoDir, modDir := newReplaceRepo(t, goModContent, "")
 
-	backup, err := SaveAndRemoveExternalReplaces(
-		dt.DirPath(repoDir),
-		dt.DirPath(modDir),
-	)
+	backup, err := gompkg.SaveAndRemoveExternalReplaces(repoDir, modDir)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -161,8 +117,25 @@ replace example.com/internal => ../internal/pkg
 }
 
 func TestRestoreGoMod_NilBackup(t *testing.T) {
-	err := RestoreGoMod(nil)
+	err := gompkg.RestoreGoMod(nil)
 	if err != nil {
 		t.Errorf("RestoreGoMod(nil) should be no-op, got error: %v", err)
 	}
+}
+
+// newReplaceRepo lays out a repo directory holding module mymod (its go.mod,
+// and its go.sum when goSum is not empty) and an internal/pkg directory for
+// an intra-repo replace to point to. It returns the repo and module dirs.
+func newReplaceRepo(t *testing.T, goMod, goSum string) (repoDir, modDir dt.DirPath) {
+	t.Helper()
+	root := fsfix.NewRootFixture("gompkg-replace")
+	mod := root.AddDirFixture(t, "mymod", nil)
+	mod.AddFileFixture(t, "go.mod", &fsfix.FileFixtureArgs{Content: goMod})
+	if goSum != "" {
+		mod.AddFileFixture(t, "go.sum", &fsfix.FileFixtureArgs{Content: goSum})
+	}
+	root.AddDirFixture(t, "internal/pkg", nil)
+	root.Create(t)
+	t.Cleanup(root.Cleanup)
+	return root.Dir(), mod.Dir()
 }

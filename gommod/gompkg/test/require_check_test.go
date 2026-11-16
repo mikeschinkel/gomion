@@ -2,8 +2,7 @@ package gompkg_test
 
 import (
 	"context"
-	"os"
-	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mikeschinkel/go-dt"
@@ -13,21 +12,17 @@ import (
 
 func TestCheckRequireVersions_NoGraph(t *testing.T) {
 	// With nil graph, should return empty summary
-	tmpDir := t.TempDir()
 	goMod := `module example.com/foo
 
 go 1.21
 
 require example.com/bar v0.1.0
 `
-	err := os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte(goMod), 0644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmpDir := newGoModDir(t, goMod)
 
 	summary, err := gompkg.CheckRequireVersions(context.Background(), gompkg.CheckRequireVersionsArgs{
-		ModDir:   dt.DirPath(tmpDir),
-		RepoRoot: dt.DirPath(tmpDir),
+		ModDir:   tmpDir,
+		RepoRoot: tmpDir,
 		Graph:    nil,
 	})
 	if err != nil {
@@ -45,11 +40,11 @@ require example.com/bar v0.1.0
 }
 
 func TestCheckRequireVersions_NoGoMod(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := newGoModDir(t, "")
 
 	_, err := gompkg.CheckRequireVersions(context.Background(), gompkg.CheckRequireVersionsArgs{
-		ModDir:   dt.DirPath(tmpDir),
-		RepoRoot: dt.DirPath(tmpDir),
+		ModDir:   tmpDir,
+		RepoRoot: tmpDir,
 		Graph:    nil,
 	})
 	if err == nil {
@@ -59,19 +54,15 @@ func TestCheckRequireVersions_NoGoMod(t *testing.T) {
 
 func TestCheckRequireVersions_ModulePath(t *testing.T) {
 	// Verify that the summary captures the correct module path
-	tmpDir := t.TempDir()
 	goMod := `module example.com/mymod
 
 go 1.21
 `
-	err := os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte(goMod), 0644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmpDir := newGoModDir(t, goMod)
 
 	summary, err := gompkg.CheckRequireVersions(context.Background(), gompkg.CheckRequireVersionsArgs{
-		ModDir:   dt.DirPath(tmpDir),
-		RepoRoot: dt.DirPath(tmpDir),
+		ModDir:   tmpDir,
+		RepoRoot: tmpDir,
 		Graph:    nil,
 	})
 	if err != nil {
@@ -83,22 +74,18 @@ go 1.21
 }
 
 func TestApplyRequireUpdates_Basic(t *testing.T) {
-	tmpDir := t.TempDir()
 	goMod := `module example.com/foo
 
 go 1.21
 
 require example.com/bar v0.1.0
 `
-	goModPath := filepath.Join(tmpDir, "go.mod")
-	err := os.WriteFile(goModPath, []byte(goMod), 0644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmpDir := newGoModDir(t, goMod)
+	goModPath := dt.FilepathJoin(tmpDir, "go.mod")
 
 	updates := []gompkg.RequireCheckResult{
 		{
-			ModDir:         dt.DirPath(tmpDir),
+			ModDir:         tmpDir,
 			ModulePath:     "example.com/foo",
 			RequirePath:    "example.com/bar",
 			CurrentVersion: "v0.1.0",
@@ -106,27 +93,26 @@ require example.com/bar v0.1.0
 		},
 	}
 
-	err = gompkg.ApplyRequireUpdates(updates)
+	err := gompkg.ApplyRequireUpdates(updates)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
 	// Read back and verify
-	content, err := os.ReadFile(goModPath)
+	content, err := goModPath.ReadFile()
 	if err != nil {
 		t.Fatal(err)
 	}
 	contentStr := string(content)
-	if !contains(contentStr, "example.com/bar v0.2.0") {
+	if !strings.Contains(contentStr, "example.com/bar v0.2.0") {
 		t.Errorf("expected updated version v0.2.0 in go.mod, got:\n%s", contentStr)
 	}
-	if contains(contentStr, "v0.1.0") {
+	if strings.Contains(contentStr, "v0.1.0") {
 		t.Errorf("expected old version v0.1.0 to be replaced, got:\n%s", contentStr)
 	}
 }
 
 func TestApplyRequireUpdates_PreservesReplace(t *testing.T) {
-	tmpDir := t.TempDir()
 	goMod := `module example.com/foo
 
 go 1.21
@@ -135,15 +121,12 @@ require example.com/bar v0.1.0
 
 replace example.com/bar => ../bar
 `
-	goModPath := filepath.Join(tmpDir, "go.mod")
-	err := os.WriteFile(goModPath, []byte(goMod), 0644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmpDir := newGoModDir(t, goMod)
+	goModPath := dt.FilepathJoin(tmpDir, "go.mod")
 
 	updates := []gompkg.RequireCheckResult{
 		{
-			ModDir:         dt.DirPath(tmpDir),
+			ModDir:         tmpDir,
 			ModulePath:     "example.com/foo",
 			RequirePath:    "example.com/bar",
 			CurrentVersion: "v0.1.0",
@@ -153,22 +136,22 @@ replace example.com/bar => ../bar
 		},
 	}
 
-	err = gompkg.ApplyRequireUpdates(updates)
+	err := gompkg.ApplyRequireUpdates(updates)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	content, err := os.ReadFile(goModPath)
+	content, err := goModPath.ReadFile()
 	if err != nil {
 		t.Fatal(err)
 	}
 	contentStr := string(content)
 	// Verify require was updated
-	if !contains(contentStr, "example.com/bar v0.3.0") {
+	if !strings.Contains(contentStr, "example.com/bar v0.3.0") {
 		t.Errorf("expected updated version v0.3.0 in go.mod, got:\n%s", contentStr)
 	}
 	// Verify replace directive was preserved
-	if !contains(contentStr, "replace example.com/bar => ../bar") {
+	if !strings.Contains(contentStr, "replace example.com/bar => ../bar") {
 		t.Errorf("expected replace directive preserved, got:\n%s", contentStr)
 	}
 }
@@ -197,26 +180,22 @@ func TestRequireCheckResult_NeedsReverify(t *testing.T) {
 func TestCheckRequireVersions_WithGraphButNoLocalModule(t *testing.T) {
 	// When the graph exists but doesn't contain the required module,
 	// the require should not appear in results
-	tmpDir := t.TempDir()
 	goMod := `module example.com/foo
 
 go 1.21
 
 require example.com/external v1.0.0
 `
-	err := os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte(goMod), 0644)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmpDir := newGoModDir(t, goMod)
 
 	// Create a graph with no modules
-	goModFile := dt.Filepath(filepath.Join(tmpDir, "go.mod"))
-	graph := gogit.NewGraph(dt.DirPath(tmpDir), []dt.Filepath{goModFile}, gogit.ModuleGraphArgs{})
+	goModFile := dt.FilepathJoin(tmpDir, "go.mod")
+	graph := gogit.NewGraph(tmpDir, []dt.Filepath{goModFile}, gogit.ModuleGraphArgs{})
 	// Don't build - just use an empty graph (ModuleDirByModulePath will be empty)
 
 	summary, err := gompkg.CheckRequireVersions(context.Background(), gompkg.CheckRequireVersionsArgs{
-		ModDir:   dt.DirPath(tmpDir),
-		RepoRoot: dt.DirPath(tmpDir),
+		ModDir:   tmpDir,
+		RepoRoot: tmpDir,
 		Graph:    graph,
 	})
 	if err != nil {
@@ -225,17 +204,4 @@ require example.com/external v1.0.0
 	if summary.HasUpdates {
 		t.Error("expected no updates when required module is not in graph")
 	}
-}
-
-func contains(s, substr string) bool {
-	return len(s) >= len(substr) && searchString(s, substr)
-}
-
-func searchString(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
-		}
-	}
-	return false
 }
