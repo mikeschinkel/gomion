@@ -1,6 +1,6 @@
 .PHONY: help test test-all lint build install clean fmt vet tidy ci ensure-valid work-sync checkpoint backup-cache restore-cache clear-cache-backup
 
-LINTER = "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.6.2"
+LINTER = "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0"
 BINARY_NAME = gomion
 INSTALL_PATH = /usr/local/bin
 GOCACHE_DIR := $(shell go env GOCACHE)
