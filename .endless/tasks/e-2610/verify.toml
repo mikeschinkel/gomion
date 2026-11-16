@@ -59,7 +59,7 @@ sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" test test -count=1 ./..."
 # it is idempotent.
 [[check]]
 name = "make work-use adds exactly the gommod/*/test modules to go.work"
-sh   = """
+sh   = '''
 set -e
 t="$(mktemp -d)"
 for x in cmd gommod test Makefile; do ln -s "$PWD/$x" "$t/$x"; done
@@ -68,7 +68,7 @@ printf 'go 1.27.3\n\nuse (\n\t./cmd/gomion\n\t./gommod\n\t./test\n)\n' > "$t/go.
 want="$(ls -d gommod/*/test/go.mod | sed 's#/go.mod##' | sort | tr '\n' ' ')"
 got="$(grep -oE '\./gommod/[a-z]+/test' "$t/go.work" | sed 's#^\./##' | sort | tr '\n' ' ')"
 [ "$want" = "$got" ] && echo "$got"
-"""
+'''
 equals = "gommod/askai/test gommod/gogit/test gommod/gomcfg/test gommod/gompkg/test gommod/gomtui/test gommod/goutils/test "
 
 [[check]]
