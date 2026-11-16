@@ -152,3 +152,7 @@ While presenting E-2357's open questions I used the graph code's internal word '
 ### [2026-11-12] A module requirement is not a compiled dependency
 Planning E-2557 I listed as a con of moving all of goutils into one module that a consumer wanting go.mod parsing 'also gets x/tools, apidiff and runners that exec gopls and golangci-lint, and the gitutils import drags go-gitutil in'. Mike said that sounded wrong. It was overstated: Go links only the packages a consumer imports, and code that execs gopls or golangci-lint links nothing from them at all. The only real cost is extra require lines in the consumer's go.mod and go.sum. When weighing a package split, name the module-graph cost as that, and never count a runtime exec as a dependency.
 - **Project**: gomion
+
+### [2026-11-15] Verify suites are irrelevant when planning other tasks
+While drafting E-2628's plan (replace gomion's Makefile with a justfile), I listed 'E-2610's verify suite is left alone' as a decision, because that suite checks make recipes. Mike said this is not relevant to E-2628: a verify suite is specific to its task and valid only while that task lands, so another task's plan never needs to mention it. What did matter was ordering: E-2610 should block E-2628, and I recorded that dependency.
+- **Project**: gomion
