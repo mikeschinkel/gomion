@@ -1,4 +1,4 @@
-.PHONY: help test test-all lint build install clean fmt vet tidy ci ensure-valid work-sync checkpoint backup-cache restore-cache clear-cache-backup
+.PHONY: help work-use test test-all lint build install clean fmt vet tidy ci ensure-valid work-sync checkpoint backup-cache restore-cache clear-cache-backup
 
 LINTER = "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0"
 BINARY_NAME = gomion
@@ -19,6 +19,7 @@ help:
 	@echo "  make vet          - Run go vet"
 	@echo "  make tidy         - Run go mod tidy (all modules)"
 	@echo "  make work-sync    - Sync workspace with go work sync"
+	@echo "  make work-use     - Add gommod/*/test modules to go.work"
 
 	@echo "  make clean        - Clean build artifacts"
 	@echo "  make ci           - Run all CI checks (fmt, vet, lint, test-all)"
@@ -50,8 +51,13 @@ work-sync:
 TEST_MODULES := $(patsubst %/go.mod,%,$(sort $(wildcard gommod/*/test/go.mod)))
 TEST_TAGS := -tags test
 
+# go.work is local and gitignored, so add the test modules to it before any
+# recipe that runs in them; go work use is a no-op for modules already listed.
+work-use:
+	@go work use $(TEST_MODULES)
+
 # Run unit tests: gommod, every per-package test module, and test/
-test:
+test: work-use
 	@echo "Running tests in gommod..."
 	@cd gommod && $(GO) test $(TEST_TAGS) -v ./... || exit 1
 	@for m in $(TEST_MODULES); do \
@@ -72,7 +78,7 @@ test-update:
 	@cd test && $(GO) test -update ./... || exit 1
 
 # Run all tests with coverage and race detection
-test-all:
+test-all: work-use
 	@echo "Running tests with coverage in gommod..."
 	@cd gommod && $(GO) test $(TEST_TAGS) -v -race -coverprofile=coverage.txt -covermode=atomic ./... || exit 1
 	@for m in $(TEST_MODULES); do \
@@ -96,7 +102,7 @@ fmt:
 	@gofmt -s -w .
 
 # Run go vet
-vet:
+vet: work-use
 	@echo "Running go vet in gommod..."
 	@cd gommod && $(GO) vet ./... || exit 1
 	@echo "Running go vet in cmd/gomion..."
@@ -107,7 +113,7 @@ vet:
 	done
 
 # Run go mod tidy for all modules
-tidy:
+tidy: work-use
 	@echo "Running go work sync..."
 	@go work sync
 	@echo "Running go mod tidy in gommod..."

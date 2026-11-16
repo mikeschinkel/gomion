@@ -53,12 +53,20 @@ sh   = "\"$ENDLESS_VERIFY_DIR/go.sh\" test test -count=1 ./..."
 
 # ── P1: one module per package, all in go.work ─────────────────────────
 
+# go.work is gitignored, so `make work-use` (run first by test, test-all,
+# vet and tidy) adds the test modules. This runs it against a go.work holding
+# only the three original modules, as main's does, and runs it twice to show
+# it is idempotent.
 [[check]]
-name = "go.work lists exactly the gommod/*/test modules that exist"
+name = "make work-use adds exactly the gommod/*/test modules to go.work"
 sh   = """
 set -e
-want="$(ls -d gommod/*/test/go.mod | sed 's#/go.mod##' | sort | tr '\\n' ' ')"
-got="$(grep -oE '\\./gommod/[a-z]+/test' go.work | sed 's#^\\./##' | sort | tr '\\n' ' ')"
+t="$(mktemp -d)"
+for x in cmd gommod test Makefile; do ln -s "$PWD/$x" "$t/$x"; done
+printf 'go 1.27.3\n\nuse (\n\t./cmd/gomion\n\t./gommod\n\t./test\n)\n' > "$t/go.work"
+(cd "$t" && GOWORK="$t/go.work" make -s work-use && GOWORK="$t/go.work" make -s work-use)
+want="$(ls -d gommod/*/test/go.mod | sed 's#/go.mod##' | sort | tr '\n' ' ')"
+got="$(grep -oE '\./gommod/[a-z]+/test' "$t/go.work" | sed 's#^\./##' | sort | tr '\n' ' ')"
 [ "$want" = "$got" ] && echo "$got"
 """
 equals = "gommod/askai/test gommod/gogit/test gommod/gomcfg/test gommod/gompkg/test gommod/gomtui/test gommod/goutils/test "
@@ -114,7 +122,7 @@ equals = "0"
 
 [[check]]
 name = "make test runs every module with -tags test"
-sh   = "make -n test | grep -oE 'gommod/[a-z]+/test|go test -tags test' | sort -u | tr '\\n' ' '"
+sh   = "make -n test | grep -v '^go work use' | grep -oE 'gommod/[a-z]+/test|go test -tags test' | sort -u | tr '\\n' ' '"
 equals = "go test -tags test gommod/askai/test gommod/gogit/test gommod/gomcfg/test gommod/gompkg/test gommod/gomtui/test gommod/goutils/test "
 
 [[check]]

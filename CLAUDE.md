@@ -102,7 +102,8 @@ cmd/gomion/main.go
 
 **`gommod/<pkg>/test/`**
 - One test module per gommod package that has tests, module path
-  `github.com/mikeschinkel/gomion/gommod/<pkg>/test`, listed in go.work
+  `github.com/mikeschinkel/gomion/gommod/<pkg>/test`; go.work is gitignored,
+  so `make work-use` adds them to it (test, test-all, vet and tidy run it first)
 - Test files use package `<pkg>_test` and import the package by path, so
   gommod/go.mod requires no test-only module (go-fsfix, go-testutil)
 - A test reaches behaviour through the package's exported API; where it
