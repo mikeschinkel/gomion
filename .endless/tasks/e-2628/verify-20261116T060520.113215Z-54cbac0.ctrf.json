@@ -1,0 +1,133 @@
+{
+  "reportFormat": "CTRF",
+  "specVersion": "0.2.0",
+  "results": {
+    "tool": {
+      "name": "endless"
+    },
+    "summary": {
+      "tests": 14,
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0,
+      "pending": 0,
+      "other": 0,
+      "start": 1794809109758,
+      "stop": 1794809120110
+    },
+    "tests": [
+      {
+        "name": "just test passes (P5)",
+        "status": "passed",
+        "duration": 7179,
+        "labels": {
+          "check": "just test passes (P5)"
+        }
+      },
+      {
+        "name": "just vet passes",
+        "status": "passed",
+        "duration": 2604,
+        "labels": {
+          "check": "just vet passes"
+        }
+      },
+      {
+        "name": "the justfile carries every Makefile recipe except checkpoint",
+        "status": "passed",
+        "duration": 11,
+        "labels": {
+          "check": "the justfile carries every Makefile recipe except checkpoint"
+        }
+      },
+      {
+        "name": "the Makefile is gone",
+        "status": "passed",
+        "duration": 4,
+        "labels": {
+          "check": "the Makefile is gone"
+        }
+      },
+      {
+        "name": "just with no recipe lists the recipes",
+        "status": "passed",
+        "duration": 32,
+        "labels": {
+          "check": "just with no recipe lists the recipes"
+        }
+      },
+      {
+        "name": "work-use adds the six test modules and keeps the ../go-pkgs entry",
+        "status": "passed",
+        "duration": 359,
+        "labels": {
+          "check": "work-use adds the six test modules and keeps the ../go-pkgs entry"
+        }
+      },
+      {
+        "name": "work-use finds modules rather than listing them",
+        "status": "passed",
+        "duration": 8,
+        "labels": {
+          "check": "work-use finds modules rather than listing them"
+        }
+      },
+      {
+        "name": "test, test-all, vet, tidy and lint depend on work-use",
+        "status": "passed",
+        "duration": 48,
+        "labels": {
+          "check": "test, test-all, vet, tidy and lint depend on work-use"
+        }
+      },
+      {
+        "name": "every go test and go vet in the justfile passes -tags test",
+        "status": "passed",
+        "duration": 7,
+        "labels": {
+          "check": "every go test and go vet in the justfile passes -tags test"
+        }
+      },
+      {
+        "name": "test runs gommod, every gommod/*/test module and test/",
+        "status": "passed",
+        "duration": 37,
+        "labels": {
+          "check": "test runs gommod, every gommod/*/test module and test/"
+        }
+      },
+      {
+        "name": "lint runs the v2.15.0 linter with --build-tags test over the test modules",
+        "status": "passed",
+        "duration": 34,
+        "labels": {
+          "check": "lint runs the v2.15.0 linter with --build-tags test over the test modules"
+        }
+      },
+      {
+        "name": "the justfile sets no GOEXPERIMENT",
+        "status": "passed",
+        "duration": 5,
+        "labels": {
+          "check": "the justfile sets no GOEXPERIMENT"
+        }
+      },
+      {
+        "name": "CLAUDE.md names no make recipe",
+        "status": "passed",
+        "duration": 6,
+        "labels": {
+          "check": "CLAUDE.md names no make recipe"
+        }
+      },
+      {
+        "name": "CLAUDE.md names just test and just work-use",
+        "status": "passed",
+        "duration": 11,
+        "labels": {
+          "check": "CLAUDE.md names just test and just work-use"
+        }
+      }
+    ]
+  }
+}
