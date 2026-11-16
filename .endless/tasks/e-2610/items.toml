@@ -5,8 +5,8 @@
 [[item]]
 id = "P1"
 kind = "deliverable"
-statement = "Each gommod package that has tests has a test/ directory holding its own go.mod with module path github.com/mikeschinkel/gomion/gommod/<pkg>/test and a replace to ../../.., and go.work lists every such module"
-verify = "go work sync; go test -tags test ./... in each module"
+statement = "Each gommod package that has tests has a test/ directory holding its own go.mod with module path github.com/mikeschinkel/gomion/gommod/<pkg>/test and a replace of gommod to ../.., and make work-use adds every such module to the gitignored go.work"
+verify = "make work-use; go test -tags test ./... in each module"
 
 [[item]]
 id = "P2"
