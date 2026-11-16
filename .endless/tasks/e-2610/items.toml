@@ -55,3 +55,10 @@ statement = "Does not replace literal go.mod text with a content builder"
 id = "P10"
 kind = "deliverable"
 statement = "make work-use adds every gommod/*/test module to the gitignored go.work, and test, test-all, vet and tidy run it first"
+
+[[item]]
+id = "P11"
+kind = "deliverable"
+statement = "Run make work-use in main so go.work lists the gommod/*/test modules"
+verify = "grep -c 'gommod/.*/test' go.work prints 6"
+post_land = true
