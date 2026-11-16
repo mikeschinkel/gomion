@@ -160,3 +160,7 @@ While drafting E-2628's plan (replace gomion's Makefile with a justfile), I list
 ### [2026-11-16] A .gitignore entry does not stop a stray binary appearing
 In gomion (session for E-2610), a stray 'cli' binary appeared in the repo root, built by a bare go build of cmd/gomion, whose module path is .../gomion/cli. I suggested adding /cli to .gitignore so it would stop showing up. Mike pointed out that a .gitignore entry would not stop it showing up: it only hides the file from git status, and the binary still lands on disk. Fix the cause (here, the module path that names the binary 'cli'), not just git's view of it.
 - **Project**: gomion
+
+### [2026-11-16] Don't explain git basics back to Mike when he raises an architecture concern
+In gomion (session for E-2610), Mike asked whether removing a large binary from history with git filter-repo exposed a big issue in Endless's architecture, since every later SHA changes. I answered by telling him rewriting is always possible and that SHA changes are how git works, not an Endless problem. He already knew both; his concern was that a rewrite could corrupt Endless with no way to recover. Answer the concern he raised, at his level, and don't restate fundamentals or reframe his question as one he wasn't asking.
+- **Project**: gomion
