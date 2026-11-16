@@ -1,0 +1,122 @@
+# Verification suite for E-2628: replace gomion's Makefile with a justfile
+# carrying the same recipes, including work-use and -tags test runs.
+#
+# DO NOT EDIT unless you ARE E-2628.
+#
+# Recipes that run go do so with GOWORK set to the go.work gowork.sh writes,
+# beside this file: from a worktree, the modules' relative replace paths
+# resolve at the wrong depth. gowork.sh explains.
+
+schema = 1
+task   = "E-2628"
+
+# ── The project's tests first, fail-fast, through the justfile ─────────
+
+# askai runs with neither AI CLI on PATH: its live calls cannot
+# authenticate under the runner's temp HOME, so its provider cases skip.
+[[check]]
+name = "just test passes (P5)"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+PATH="$(dirname "$(command -v go)"):$(dirname "$(command -v just)"):/usr/bin:/bin" \
+  just test >/dev/null
+"""
+
+[[check]]
+name = "just vet passes"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+just vet >/dev/null
+"""
+
+# ── P1: every recipe but checkpoint, and no Makefile ───────────────────
+
+[[check]]
+name = "the justfile carries every Makefile recipe except checkpoint"
+sh   = "just --summary | tr ' ' '\\n' | sort | tr '\\n' ' '"
+equals = "backup-cache build ci clean clear-cache-backup ensure-valid fmt help install lint restore-cache test test-all test-e2e test-update tidy vet work-sync work-use "
+
+[[check]]
+name = "the Makefile is gone"
+sh   = "test ! -e Makefile && echo gone"
+equals = "gone"
+
+# ── P2: just with no recipe lists the recipes ──────────────────────────
+
+[[check]]
+name = "just with no recipe lists the recipes"
+sh   = "just | grep -c '^    work-use '"
+equals = "1"
+
+# ── P3/P10: work-use adds every module and removes nothing ─────────────
+
+# Runs work-use in a copy of the tracked tree whose go.work holds only
+# cmd/gomion, gommod, test and a ../go-pkgs entry, twice to show it is
+# idempotent.
+[[check]]
+name = "work-use adds the six test modules and keeps the ../go-pkgs entry"
+sh   = '''
+set -e
+t="$(mktemp -d)"
+mkdir -p "$t/repo" "$t/go-pkgs/go-dt"
+printf 'module github.com/mikeschinkel/go-dt\n\ngo 1.27\n' > "$t/go-pkgs/go-dt/go.mod"
+git ls-files -z cmd gommod test | xargs -0 tar cf - justfile | tar xf - -C "$t/repo"
+printf 'go 1.27.3\n\nuse (\n\t../go-pkgs/go-dt\n\t./cmd/gomion\n\t./gommod\n\t./test\n)\n' > "$t/repo/go.work"
+(cd "$t/repo" && unset GOWORK && just work-use && just work-use)
+sed -n '/^use (/,/^)/p' "$t/repo/go.work" | grep -E '^\s+\.' | tr -d '\t ' | tr '\n' ' '
+'''
+equals = "../go-pkgs/go-dt ./cmd/gomion ./gommod ./gommod/askai/test ./gommod/gogit/test ./gommod/gomcfg/test ./gommod/gompkg/test ./gommod/gomtui/test ./gommod/goutils/test ./test "
+
+[[check]]
+name = "work-use finds modules rather than listing them"
+sh   = "grep -c 'find . -path ./.endless -prune -o -name go.mod -print' justfile"
+equals = "1"
+
+# ── P4: test, test-all, vet, tidy and lint run work-use first ──────────
+
+[[check]]
+name = "test, test-all, vet, tidy and lint depend on work-use"
+sh   = "for r in test test-all vet tidy lint; do just --show $r | grep -q \"^$r: work-use\" && printf '%s ' $r; done"
+equals = "test test-all vet tidy lint "
+
+# ── P5: every go test and go vet passes -tags test ─────────────────────
+
+[[check]]
+name = "every go test and go vet in the justfile passes -tags test"
+sh   = "grep -E 'go (test|vet) ' justfile | grep -vc -- '-tags test' || true"
+equals = "0"
+
+[[check]]
+name = "test runs gommod, every gommod/*/test module and test/"
+sh   = "just --evaluate test_modules; grep -c 'for m in ./gommod {{test_modules}} ./test; do' justfile"
+equals = "./gommod/askai/test ./gommod/gogit/test ./gommod/gomcfg/test ./gommod/gompkg/test ./gommod/gomtui/test ./gommod/goutils/test 1"
+
+# ── P6: lint covers the test modules with --build-tags test ────────────
+
+[[check]]
+name = "lint runs the v2.15.0 linter with --build-tags test over the test modules"
+sh   = "just --show lint | grep -c 'run --build-tags test' && just --evaluate linter"
+equals = """1
+github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0"""
+
+# ── P7: no GOEXPERIMENT ────────────────────────────────────────────────
+
+[[check]]
+name = "the justfile sets no GOEXPERIMENT"
+sh   = "grep -c GOEXPERIMENT justfile || true"
+equals = "0"
+
+# ── P8: CLAUDE.md names the just recipes ───────────────────────────────
+
+[[check]]
+name = "CLAUDE.md names no make recipe"
+sh   = "grep -cE '`make [a-z-]+`' CLAUDE.md || true"
+equals = "0"
+
+[[check]]
+name = "CLAUDE.md names just test and just work-use"
+sh   = "grep -c '`just test`' CLAUDE.md && grep -c '`just work-use`' CLAUDE.md"
+equals = """2
+1"""
