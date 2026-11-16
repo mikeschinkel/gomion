@@ -50,3 +50,8 @@ statement = "Does not move gommod/gitutils' tests, which leave with that package
 id = "P9"
 kind = "exclusion"
 statement = "Does not replace literal go.mod text with a content builder"
+
+[[item]]
+id = "P10"
+kind = "deliverable"
+statement = "make work-use adds every gommod/*/test module to the gitignored go.work, and test, test-all, vet and tidy run it first"
