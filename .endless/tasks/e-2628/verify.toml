@@ -85,7 +85,7 @@ equals = "test test-all vet tidy lint "
 
 [[check]]
 name = "every go test and go vet in the justfile passes -tags test"
-sh   = "grep -E 'go (test|vet) ' justfile | grep -vc -- '-tags test' || true"
+sh   = "grep -vE '^\\s*#' justfile | grep -E 'go (test|vet) ' | grep -vc -- '-tags test' || true"
 equals = "0"
 
 [[check]]
