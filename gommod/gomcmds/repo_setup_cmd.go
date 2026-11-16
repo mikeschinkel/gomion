@@ -68,6 +68,9 @@ func repoCheckFlagSets(name string, check *bool) []*cliutil.FlagSet {
 }
 
 // runRepoSetup runs steps (nil for all) on each dir in Args, "." when none
+// KNOWN BUG, tracked by E-2540 (blocked on go-cliutil E-2544): c.Args holds
+// the command words and flags as well as the directories, so `repo setup`
+// tries to chdir into "repo", "setup" and "--check". Do not file it again.
 func runRepoSetup(c *cliutil.CmdBase, steps []gompkg.RepoSetupStep, check bool) (err error) {
 	var dirs []string
 	var dir dt.DirPath
