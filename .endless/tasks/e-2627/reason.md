@@ -1,0 +1,1 @@
+Duplicate of E-2540, which already covers gomion repo setup reading command words and flags as directories; it is waiting on E-2544 and others in its dependency chain.
