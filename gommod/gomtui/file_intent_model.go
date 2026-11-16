@@ -1533,7 +1533,7 @@ func (m FileIntentModel) collectIgnoreExcludeFiles() (ignoredFiles, excludedFile
 
 // buildConfirmMessage builds the detailed confirmation message showing which files will be written.
 func (m FileIntentModel) buildConfirmMessage(ignoredFiles, excludedFiles []dt.RelFilepath) (message string) {
-	var sb strings.Builder
+	var sb = gompkg.NewStringBuilder()
 
 	// .gitignore section
 	if len(ignoredFiles) > 0 {
@@ -1542,10 +1542,10 @@ func (m FileIntentModel) buildConfirmMessage(ignoredFiles, excludedFiles []dt.Re
 		for i, file := range ignoredFiles {
 			if i >= maxShow {
 				remaining := len(ignoredFiles) - maxShow
-				sb.WriteString(fmt.Sprintf("  [Plus %d more files]\n", remaining))
+				sb.WriteStringf("  [Plus %d more files]\n", remaining)
 				break
 			}
-			sb.WriteString(fmt.Sprintf("  • %s\n", file))
+			sb.WriteStringf("  • %s\n", file)
 		}
 		sb.WriteString("\n")
 	}
@@ -1557,10 +1557,10 @@ func (m FileIntentModel) buildConfirmMessage(ignoredFiles, excludedFiles []dt.Re
 		for i, file := range excludedFiles {
 			if i >= maxShow {
 				remaining := len(excludedFiles) - maxShow
-				sb.WriteString(fmt.Sprintf("  [Plus %d more files]\n", remaining))
+				sb.WriteStringf("  [Plus %d more files]\n", remaining)
 				break
 			}
-			sb.WriteString(fmt.Sprintf("  • %s\n", file))
+			sb.WriteStringf("  • %s\n", file)
 		}
 	}
 

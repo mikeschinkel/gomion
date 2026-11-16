@@ -1,11 +1,9 @@
 package gomtui
 
 import (
-	"fmt"
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
 	"github.com/mikeschinkel/go-tealeaves/teamodal"
+	"github.com/mikeschinkel/gomion/gommod/gompkg"
 	"github.com/mikeschinkel/gomion/gommod/goutils"
 )
 
@@ -35,16 +33,16 @@ func (m ReplaceConfirmModal) Open(moduleInfo *goutils.ModuleInfo, modulePath gou
 	m.modulePath = modulePath
 	m.replaces = replaces
 
-	var msg strings.Builder
+	msg := gompkg.NewStringBuilder()
 	msg.WriteString("External replace directives will be removed for\n")
 	msg.WriteString("verification and commit. This validates that\n")
 	msg.WriteString("dependencies are published. Intra-repo replaces are kept.")
 	if modulePath != "" {
-		msg.WriteString(fmt.Sprintf("\n\nModule: %s", modulePath))
+		msg.WriteStringf("\n\nModule: %s", modulePath)
 	}
 	msg.WriteString("\n\nReplaces to remove:")
 	for _, rep := range replaces {
-		msg.WriteString(fmt.Sprintf("\n  %s => %s", rep.Old.Path, rep.New.Path))
+		msg.WriteStringf("\n  %s => %s", rep.Old.Path, rep.New.Path)
 	}
 
 	m.choice = teamodal.NewChoiceModel(&teamodal.ChoiceModelArgs{

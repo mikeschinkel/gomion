@@ -1946,7 +1946,7 @@ func (m TaggingModel) renderModuleInfoContent() (string, string) {
 // Shows version info, change stats, signals, commit list, and file stats.
 // Returns (metadata, "") — no diff for this node.
 func (m TaggingModel) renderNextTagContent() (string, string) {
-	var sb strings.Builder
+	var sb = gompkg.NewStringBuilder()
 	var totalIns int
 	var totalDel int
 	var annotatedCount int
@@ -2020,7 +2020,7 @@ func (m TaggingModel) renderNextTagContent() (string, string) {
 			annotatedCount++
 		}
 	}
-	sb.WriteString(fmt.Sprintf("  Reviewed: %d of %d\n", annotatedCount, len(m.commits)))
+	sb.WriteStringf("  Reviewed: %d of %d\n", annotatedCount, len(m.commits))
 	sb.WriteString("\n")
 
 	// Commits section
@@ -2085,7 +2085,7 @@ func (m TaggingModel) renderNextTagContent() (string, string) {
 }
 
 // renderFindingIndicator renders the finding indicator text
-func (m TaggingModel) renderFindingIndicator(sb *strings.Builder) {
+func (m TaggingModel) renderFindingIndicator(sb *gompkg.StringBuilder) {
 	switch m.unifiedFinding {
 	case goutils.FindingBreaking:
 		style := m.palette.System.StatusError.Foreground().Bold(true)
@@ -2463,10 +2463,10 @@ func (m TaggingModel) updateLayout() TaggingModel {
 
 // generateTagMessage creates a default tag message from the commit list
 func (m TaggingModel) generateTagMessage() string {
-	var sb strings.Builder
+	var sb = gompkg.NewStringBuilder()
 
 	tagName := m.buildTagName()
-	sb.WriteString(fmt.Sprintf("Release %s\n\n", tagName))
+	sb.WriteStringf("Release %s\n\n", tagName)
 
 	if len(m.commits) == 0 {
 		sb.WriteString("No changes since last tag.\n")
@@ -2475,7 +2475,7 @@ func (m TaggingModel) generateTagMessage() string {
 
 	sb.WriteString("Changes:\n")
 	for _, commit := range m.commits {
-		sb.WriteString(fmt.Sprintf("- %s\n", commit.Subject))
+		sb.WriteStringf("- %s\n", commit.Subject)
 	}
 
 	return sb.String()

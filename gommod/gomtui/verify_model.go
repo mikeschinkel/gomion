@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mikeschinkel/go-tealeaves/teamodal"
 	"github.com/mikeschinkel/go-tealeaves/teautils"
+	"github.com/mikeschinkel/gomion/gommod/gompkg"
 	"github.com/mikeschinkel/gomion/gommod/goutils"
 )
 
@@ -123,8 +124,8 @@ type VerifyModel struct {
 
 	// Results
 	result       *goutils.VerifyResult
-	toolResults  []goutils.ToolResult // Accumulated during streaming
-	outputBuffer *strings.Builder     // Accumulated output (pointer to avoid copy-after-write panic)
+	toolResults  []goutils.ToolResult  // Accumulated during streaming
+	outputBuffer *gompkg.StringBuilder // Accumulated output (pointer to avoid copy-after-write panic)
 
 	// Streaming state
 	outputLineCount   int                   // Total lines received during streaming
@@ -174,6 +175,7 @@ func NewVerifyModel(args *VerifyModelArgs) (m VerifyModel) {
 		args = &VerifyModelArgs{}
 	}
 
+	sb := gompkg.NewStringBuilder()
 	pal := args.Palette
 	m = VerifyModel{
 		Keys:               DefaultVerifyKeyMap(),
@@ -182,7 +184,7 @@ func NewVerifyModel(args *VerifyModelArgs) (m VerifyModel) {
 		isOpen:             false,
 		screenWidth:        args.ScreenWidth,
 		screenHeight:       args.ScreenHeight,
-		outputBuffer:       &strings.Builder{},
+		outputBuffer:       &sb,
 		palette:            pal,
 		borderStyle:        teamodal.DefaultBorderStyle(),
 		titleStyle:         teamodal.DefaultTitleStyle(),
@@ -406,7 +408,7 @@ func (m VerifyModel) AddToolResult(tr goutils.ToolResult) VerifyModel {
 	m.toolResults = append(m.toolResults, tr)
 
 	// Append to output buffer
-	m.outputBuffer.WriteString(fmt.Sprintf("$ %s\n", tr.Command))
+	m.outputBuffer.WriteStringf("$ %s\n", tr.Command)
 	if tr.Output != "" {
 		m.outputBuffer.WriteString(tr.Output)
 		if !strings.HasSuffix(tr.Output, "\n") {
@@ -517,7 +519,7 @@ func (m VerifyModel) ShowCachedResult(moduleInfo *goutils.ModuleInfo, result *go
 	// Build output from cached tool results
 	m.outputBuffer.Reset()
 	for _, tr := range result.Tools {
-		m.outputBuffer.WriteString(fmt.Sprintf("$ %s\n", tr.Command))
+		m.outputBuffer.WriteStringf("$ %s\n", tr.Command)
 		if tr.Output != "" {
 			m.outputBuffer.WriteString(tr.Output)
 			if !strings.HasSuffix(tr.Output, "\n") {

@@ -1,9 +1,6 @@
 package gomtui
 
 import (
-	"fmt"
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
 	"github.com/mikeschinkel/go-tealeaves/teamodal"
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
@@ -77,9 +74,9 @@ func (m RequireCheckModal) openSingleItem() RequireCheckModal {
 	r := m.results[0]
 
 	// Build message body
-	var msg strings.Builder
-	msg.WriteString(fmt.Sprintf("In %s/go.mod:\n\n", r.ModulePath))
-	msg.WriteString(fmt.Sprintf("%s  %s  →  %s", r.RequirePath, r.CurrentVersion, r.LatestVersion))
+	msg := gompkg.NewStringBuilder()
+	msg.WriteStringf("In %s/go.mod:\n\n", r.ModulePath)
+	msg.WriteStringf("%s  %s  →  %s", r.RequirePath, r.CurrentVersion, r.LatestVersion)
 
 	if r.HasReplace && r.IsIntraRepo {
 		msg.WriteString("\n\n[replace active]")
