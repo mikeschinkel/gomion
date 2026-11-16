@@ -156,3 +156,7 @@ Planning E-2557 I listed as a con of moving all of goutils into one module that 
 ### [2026-11-15] Verify suites are irrelevant when planning other tasks
 While drafting E-2628's plan (replace gomion's Makefile with a justfile), I listed 'E-2610's verify suite is left alone' as a decision, because that suite checks make recipes. Mike said this is not relevant to E-2628: a verify suite is specific to its task and valid only while that task lands, so another task's plan never needs to mention it. What did matter was ordering: E-2610 should block E-2628, and I recorded that dependency.
 - **Project**: gomion
+
+### [2026-11-16] A .gitignore entry does not stop a stray binary appearing
+In gomion (session for E-2610), a stray 'cli' binary appeared in the repo root, built by a bare go build of cmd/gomion, whose module path is .../gomion/cli. I suggested adding /cli to .gitignore so it would stop showing up. Mike pointed out that a .gitignore entry would not stop it showing up: it only hides the file from git status, and the binary still lands on disk. Fix the cause (here, the module path that names the binary 'cli'), not just git's view of it.
+- **Project**: gomion
