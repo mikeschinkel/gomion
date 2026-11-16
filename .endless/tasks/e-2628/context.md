@@ -1,0 +1,1 @@
+Mike asked for this on 2026-11-15 while E-2610 made the Makefile ensure go.work lists the per-package test modules (gommod/<pkg>/test) before test, vet and tidy. The project's task plans already say 'justfile or Makefile'; Mike wants just.
