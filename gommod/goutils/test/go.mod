@@ -10,6 +10,8 @@ replace github.com/mikeschinkel/go-tealeaves/teadiff => ../../../../go-pkgs/go-t
 
 replace github.com/mikeschinkel/go-dt => ../../../../go-pkgs/go-dt
 
+replace github.com/mikeschinkel/go-fsfix => ../../../../go-pkgs/go-fsfix
+
 replace github.com/mikeschinkel/go-dt/dtx => ../../../../go-pkgs/go-dt/dtx
 
 replace github.com/mikeschinkel/go-dt/appinfo => ../../../../go-pkgs/go-dt/appinfo
@@ -54,6 +56,7 @@ replace github.com/charmbracelet/ultraviolet => ../../../../go-3rd-party/ultravi
 
 require (
 	github.com/mikeschinkel/go-dt v0.7.0
+	github.com/mikeschinkel/go-fsfix v0.0.0-00010101000000-000000000000
 	github.com/mikeschinkel/gomion/gommod v0.0.0-00010101000000-000000000000
 )
 

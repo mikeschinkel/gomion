@@ -2,9 +2,10 @@ package goutils
 
 import (
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
-	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -79,44 +80,58 @@ end:
 }
 
 // detectByAST checks if all .go files in the module root directory declare package main.
-// Returns NonImportable if ALL non-test .go files declare package main.
-// Returns Importable if ANY non-test .go file declares a non-main package.
+// It considers only the non-test .go files whose build constraints match
+// build.Default, so a file excluded by a tag such as `ignore` does not count.
+// Returns NonImportable if ALL such files declare package main.
+// Returns Importable if ANY such file declares a non-main package.
 // Returns ImportabilityUnknown if no .go files found or on error.
-func detectByAST(moduleDir dt.DirPath) Importability {
+func detectByAST(moduleDir dt.DirPath) (result Importability) {
 	var fset *token.FileSet
-	var pkgs map[string]*ast.Package
+	var entries []os.DirEntry
 	var err error
 	var hasGoFiles bool
 
-	fset = token.NewFileSet()
-	pkgs, err = parser.ParseDir(fset, string(moduleDir), func(fi fs.FileInfo) bool {
-		name := fi.Name()
-		// Skip test files
-		return !strings.HasSuffix(name, "_test.go")
-	}, parser.PackageClauseOnly)
+	result = ImportabilityUnknown
+	entries, err = os.ReadDir(string(moduleDir))
 	if err != nil {
-		return ImportabilityUnknown
+		goto end
 	}
 
-	if len(pkgs) == 0 {
-		return ImportabilityUnknown
-	}
+	fset = token.NewFileSet()
+	for _, entry := range entries {
+		var match bool
+		var file *ast.File
 
-	// Check if all packages are "main"
-	for pkgName, pkg := range pkgs {
-		if len(pkg.Files) > 0 {
-			hasGoFiles = true
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
 		}
-		if pkgName != "main" {
-			return Importable
+		match, err = build.Default.MatchFile(string(moduleDir), name)
+		if err != nil {
+			result = ImportabilityUnknown
+			goto end
+		}
+		if !match {
+			continue
+		}
+		file, err = parser.ParseFile(fset, filepath.Join(string(moduleDir), name), nil, parser.PackageClauseOnly)
+		if err != nil {
+			result = ImportabilityUnknown
+			goto end
+		}
+		hasGoFiles = true
+		if file.Name.Name != "main" {
+			result = Importable
+			goto end
 		}
 	}
 
-	if !hasGoFiles {
-		return ImportabilityUnknown
+	if hasGoFiles {
+		result = NonImportable
 	}
 
-	return NonImportable
+end:
+	return result
 }
 
 // detectByDirName checks if the module directory name matches non-importable conventions.
