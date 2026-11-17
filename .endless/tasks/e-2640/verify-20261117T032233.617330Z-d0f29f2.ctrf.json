@@ -1,0 +1,125 @@
+{
+  "reportFormat": "CTRF",
+  "specVersion": "0.2.0",
+  "results": {
+    "tool": {
+      "name": "endless"
+    },
+    "summary": {
+      "tests": 13,
+      "passed": 13,
+      "failed": 0,
+      "skipped": 0,
+      "pending": 0,
+      "other": 0,
+      "start": 1794885408025,
+      "stop": 1794885753579
+    },
+    "tests": [
+      {
+        "name": "goutils finds an import only in a _windows.go file (P7) and honours build constraints",
+        "status": "passed",
+        "duration": 4733,
+        "labels": {
+          "check": "goutils finds an import only in a _windows.go file (P7) and honours build constraints"
+        }
+      },
+      {
+        "name": "just test passes (P11)",
+        "status": "passed",
+        "duration": 42882,
+        "labels": {
+          "check": "just test passes (P11)"
+        }
+      },
+      {
+        "name": "just vet passes (P11)",
+        "status": "passed",
+        "duration": 10411,
+        "labels": {
+          "check": "just vet passes (P11)"
+        }
+      },
+      {
+        "name": "just lint exits 0 across gommod, cmd/gomion and the test modules (P1, P3-P5, P9, P10)",
+        "status": "passed",
+        "duration": 285300,
+        "labels": {
+          "check": "just lint exits 0 across gommod, cmd/gomion and the test modules (P1, P3-P5, P9, P10)"
+        }
+      },
+      {
+        "name": "the root .golangci.yml keeps the default staticcheck set minus S1021 and QF1008 only",
+        "status": "passed",
+        "duration": 32,
+        "labels": {
+          "check": "the root .golangci.yml keeps the default staticcheck set minus S1021 and QF1008 only"
+        }
+      },
+      {
+        "name": "no gommod or cmd module carries its own golangci config",
+        "status": "passed",
+        "duration": 34,
+        "labels": {
+          "check": "no gommod or cmd module carries its own golangci config"
+        }
+      },
+      {
+        "name": "no unused, errcheck or staticcheck finding is suppressed (P4, P5, P9)",
+        "status": "passed",
+        "duration": 437,
+        "labels": {
+          "check": "no unused, errcheck or staticcheck finding is suppressed (P4, P5, P9)"
+        }
+      },
+      {
+        "name": "each //nolint:ineffassign gives its reason (P8)",
+        "status": "passed",
+        "duration": 453,
+        "labels": {
+          "check": "each //nolint:ineffassign gives its reason (P8)"
+        }
+      },
+      {
+        "name": "sixteen deliberate err = nil clears stay, marked (P8)",
+        "status": "passed",
+        "duration": 175,
+        "labels": {
+          "check": "sixteen deliberate err = nil clears stay, marked (P8)"
+        }
+      },
+      {
+        "name": "goutils no longer calls parser.ParseDir or uses ast.Package",
+        "status": "passed",
+        "duration": 11,
+        "labels": {
+          "check": "goutils no longer calls parser.ParseDir or uses ast.Package"
+        }
+      },
+      {
+        "name": "no WriteString(fmt.Sprintf(...)) is left in gommod",
+        "status": "passed",
+        "duration": 203,
+        "labels": {
+          "check": "no WriteString(fmt.Sprintf(...)) is left in gommod"
+        }
+      },
+      {
+        "name": "gompkg.StringBuilder is still in use, not swapped for dtx's (P12)",
+        "status": "passed",
+        "duration": 594,
+        "labels": {
+          "check": "gompkg.StringBuilder is still in use, not swapped for dtx's (P12)"
+        }
+      },
+      {
+        "name": "gomtui's SetSize methods keep their names (P13)",
+        "status": "passed",
+        "duration": 237,
+        "labels": {
+          "check": "gomtui's SetSize methods keep their names (P13)"
+        }
+      }
+    ]
+  }
+}
