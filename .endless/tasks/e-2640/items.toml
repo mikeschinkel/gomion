@@ -80,3 +80,8 @@ statement = "gommod compiles again: renderModuleInfoContent and renderActionsCon
 id = "P15"
 kind = "deliverable"
 statement = "discoverSingleRepoModules sets relDir from each config key and joins keys to the repo root, rather than resolving every module to the repo root"
+
+[[item]]
+id = "P16"
+kind = "deliverable"
+statement = "AppModel.loadRepoConfig returns the model it loads into, so bootstrap keeps the repo config (SA4005)"
