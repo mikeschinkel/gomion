@@ -1,0 +1,1 @@
+go-cliutil reworked handler input, registration, global flags and config loading (decisions ED-1666 to ED-1672 in go-cliutil). gomion keeps flag values in package-level targets, parses its own global flags with Go's flag package in gomcfg.Flags, and its gomcmds package has no seam tests.
