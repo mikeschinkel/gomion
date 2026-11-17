@@ -1,0 +1,1 @@
+Mike added gompkg.StringBuilder (strings.Builder plus WriteStringf) to gomion and the same type to go-dt's dtx, but gomion cannot use the dtx copy until dtx is released with it. Mike wants the gompkg copy removed once that release exists. Blocked until a dtx release includes StringBuilder.
