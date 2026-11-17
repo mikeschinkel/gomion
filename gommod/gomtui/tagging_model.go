@@ -1886,7 +1886,7 @@ func (m TaggingModel) updateContextContent() TaggingModel {
 // renderModuleInfoContent renders the default module info summary (shown for "Next Tag").
 // Returns (metadata, diff) where diff is always empty for module info.
 func (m TaggingModel) renderModuleInfoContent() (string, string) {
-	var sb strings.Builder
+	var sb gompkg.StringBuilder
 
 	titleStyle := m.palette.System.AccentAlt.Foreground().Bold(true)
 	labelStyle := m.palette.System.TextMuted.Foreground()
@@ -2103,7 +2103,7 @@ func (m TaggingModel) renderFindingIndicator(sb *gompkg.StringBuilder) {
 }
 
 // renderActionsContent renders the actions section
-func (m TaggingModel) renderActionsContent(sb *strings.Builder) {
+func (m TaggingModel) renderActionsContent(sb *gompkg.StringBuilder) {
 	titleStyle := m.palette.System.AccentAlt.Foreground().Bold(true)
 	hintStyle := m.palette.System.TextMuted.Foreground()
 
