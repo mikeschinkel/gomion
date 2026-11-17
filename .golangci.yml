@@ -1,0 +1,22 @@
+version: "2"
+
+linters:
+  settings:
+    staticcheck:
+      checks:
+        # golangci-lint's default staticcheck set; listing checks replaces it.
+        - all
+        - -ST1000
+        - -ST1003
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        # S1021 asks to merge `var x T` with the next-line assignment, which
+        # contradicts ClearPath's rule to declare every variable before the
+        # first goto.
+        - -S1021
+        # QF1008 asks to drop explicit selectors through embedded fields
+        # (e.g. .Writer, .Logger); the explicit selector names where a
+        # method comes from.
+        - -QF1008
