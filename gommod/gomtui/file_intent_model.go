@@ -292,8 +292,8 @@ func (m FileIntentModel) Init() tea.Cmd {
 		return tea.Batch(treeCmd, m.requestDirectoryViewCmd(initialNode))
 	}
 
-	// File - load file content
-	m.IsContentView = true
+	// File - load file content; the fileContentLoadedMsg handler switches
+	// to the content view, since Init() cannot modify the model
 	file := m.FolderTree.SelectedFile()
 	if file != nil {
 		// Check cache first (like handleLeftPaneFocus does)
@@ -699,7 +699,9 @@ func (m FileIntentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			err = msg.file.LoadMeta(m.UserRepo.Root)
 			if err != nil {
 				// Log error but continue with next file (don't break the chain)
-				// Silently ignore errors in background loading
+				m.Logger.Debug("Background file metadata load failed",
+					"file", msg.file.Path,
+					"error", err)
 			}
 		}
 

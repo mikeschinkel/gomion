@@ -369,8 +369,7 @@ func (cp *CommitPlanV1) loadFilesets(_ context.Context, repoRoot dt.DirPath) (er
 			entry.SkipDir()
 			continue
 		case dt.PathSegment(goutils.GoModFile):
-			// We want to record each go.mod file
-			break
+			// We want to record each go.mod file; carry on below the switch
 		default:
 			continue
 		}

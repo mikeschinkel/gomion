@@ -1453,7 +1453,7 @@ func (m AppModel) bootstrap() (_ AppModel, cmd tea.Cmd, err error) {
 	}
 
 	// Load repo config for verification settings
-	m.loadRepoConfig()
+	m = m.loadRepoConfig()
 
 end:
 	return m, cmd, err
@@ -1613,14 +1613,16 @@ func (m AppModel) startVerification() tea.Cmd {
 	return m.cmds.requestVerifyCmd(moduleInfo)
 }
 
-// loadRepoConfig loads the repo configuration for verification settings
-func (m AppModel) loadRepoConfig() {
+// loadRepoConfig returns the model with the repo configuration loaded for
+// verification, replace-removal and push settings
+func (m AppModel) loadRepoConfig() AppModel {
 	var err error
 	m.repoConfig, err = gomcfg.LoadRepoConfigV1(m.context, m.UserRepo.Root)
 	if err != nil {
 		m.Logger.Warn("Failed to load repo config", "error", err)
 		// Non-fatal - verification will use defaults
 	}
+	return m
 }
 
 // saveVerificationState saves verification results with file hash to commit-plan.json
