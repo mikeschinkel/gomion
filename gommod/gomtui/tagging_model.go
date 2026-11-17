@@ -1987,8 +1987,8 @@ func (m TaggingModel) renderNextTagContent() (string, string) {
 		totalIns += ds.Insertions
 		totalDel += ds.Deletions
 	}
-	sb.WriteString(fmt.Sprintf("  %d commits, %d files changed\n",
-		len(m.commits), len(m.diffStats)))
+	sb.WriteStringf("  %d commits, %d files changed\n",
+		len(m.commits), len(m.diffStats))
 	if len(m.diffStats) > 0 {
 		addStyle := m.palette.System.Accent.Foreground()
 		delStyle := m.palette.System.StatusError.Foreground()
@@ -2007,11 +2007,11 @@ func (m TaggingModel) renderNextTagContent() (string, string) {
 		m.commitFindings.FeatCount -
 		m.commitFindings.FixCount -
 		m.commitFindings.BreakingCount
-	sb.WriteString(fmt.Sprintf("  %d feat · %d fix · %d breaking · %d other\n",
+	sb.WriteStringf("  %d feat · %d fix · %d breaking · %d other\n",
 		m.commitFindings.FeatCount,
 		m.commitFindings.FixCount,
 		m.commitFindings.BreakingCount,
-		otherCount))
+		otherCount)
 
 	// Review progress
 	for _, commit := range m.commits {

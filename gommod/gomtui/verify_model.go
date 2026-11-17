@@ -226,7 +226,8 @@ func (m VerifyModel) Update(msg tea.Msg) (VerifyModel, tea.Cmd) {
 		switch {
 		case keyMsg.String() == "esc":
 			// ESC: Cancel if running, otherwise just close (stay in current view)
-			if m.state == RunningVerifyState {
+			switch m.state {
+			case RunningVerifyState:
 				// Cancel verification
 				if m.cancelFunc != nil {
 					m.cancelFunc()
@@ -237,24 +238,29 @@ func (m VerifyModel) Update(msg tea.Msg) (VerifyModel, tea.Cmd) {
 				cmd = func() tea.Msg {
 					return verifyCancelMsg{moduleInfo: moduleInfo}
 				}
-			} else if m.state == CompleteVerifyState || m.state == FailedVerifyState {
+			case CompleteVerifyState, FailedVerifyState:
 				// Close modal and stay
 				m.isOpen = false
+			default:
+				// Nothing to cancel or close
 			}
 			goto end
 
 		case keyMsg.String() == "enter":
 			// Enter: Continue to review if passed, close if failed
-			if m.state == CompleteVerifyState {
+			switch m.state {
+			case CompleteVerifyState:
 				// Verification passed - continue to review
 				m.isOpen = false
 				moduleInfo := m.moduleInfo
 				cmd = func() tea.Msg {
 					return verifyContinueToReviewMsg{moduleInfo: moduleInfo}
 				}
-			} else if m.state == FailedVerifyState {
+			case FailedVerifyState:
 				// Verification failed - just close
 				m.isOpen = false
+			default:
+				// Still running; Enter does nothing yet
 			}
 			goto end
 

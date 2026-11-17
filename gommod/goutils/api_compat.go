@@ -104,10 +104,13 @@ func (r APICompatResult) formatAsANSI() string {
 	}
 
 	verdictColor := yellow
-	if r.Verdict == FindingBreaking {
+	switch r.Verdict {
+	case FindingBreaking:
 		verdictColor = red
-	} else if r.Verdict == FindingLikelyCompatible {
+	case FindingLikelyCompatible:
 		verdictColor = green
+	default:
+		// Other verdicts stay yellow
 	}
 	dtx.Fprintf(&b, "Verdict: %s%s%s\n\n", verdictColor, r.Verdict, reset)
 

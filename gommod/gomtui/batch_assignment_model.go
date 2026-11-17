@@ -1225,7 +1225,7 @@ end:
 // renderRightContent renders the right pane content based on current state.
 // Called by the batchRightAdapter's renderFunc.
 func (m BatchAssignmentModel) renderRightContent(width, height int) string {
-	if !(m.showPane2 && m.showPane3) {
+	if !m.showPane2 || !m.showPane3 {
 		return ""
 	}
 	switch {

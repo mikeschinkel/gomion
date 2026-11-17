@@ -317,12 +317,15 @@ func (m CommitMessageEditor) Update(msg tea.Msg) (CommitMessageEditor, tea.Cmd) 
 	default:
 		// Pass other messages to textareas if in edit mode
 		if m.mode != EditorModeReadOnly {
-			if m.mode == EditorModeEditSubject {
+			switch m.mode {
+			case EditorModeEditSubject:
 				m.titleInput, cmd = m.titleInput.Update(msg)
 				cmds = append(cmds, cmd)
-			} else if m.mode == EditorModeEditBody {
+			case EditorModeEditBody:
 				m.bodyInput, cmd = m.bodyInput.Update(msg)
 				cmds = append(cmds, cmd)
+			default:
+				// Other edit modes have no textarea to update
 			}
 		}
 	}

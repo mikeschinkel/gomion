@@ -38,7 +38,7 @@ func RunCLI() {
 	//
 	globalOptions, args, err = cliutil.ParseGlobalOptions(os.Args)
 	if err != nil {
-		stdErrf("Invalid option(s): %v\n", strings.Replace(err.Error(), "\n", "; ", -1))
+		stdErrf("Invalid option(s): %v\n", strings.ReplaceAll(err.Error(), "\n", "; "))
 		os.Exit(cliutil.ExitOptionsParseError)
 	}
 	if globalOptions == nil {

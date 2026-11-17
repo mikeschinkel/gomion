@@ -465,8 +465,8 @@ func (m BatchAssignmentTreeModel) buildFileTreeNodes(parent *teatree.Node[BatchA
 
 		for i := 0; i < len(segments)-1; i++ {
 			segment := segments[i]
-			switch {
-			case currentPath == "":
+			switch currentPath {
+			case "":
 				currentPath = string(segment)
 			default:
 				currentPath = currentPath + "/" + string(segment)

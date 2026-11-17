@@ -42,8 +42,7 @@ var ErrNoRepoRoot = errors.New("no repository root")
 var ErrGoModuleNameNotParsed = errors.New("name for Go module not parsed")
 var ErrNotImplemented = errors.New("not implemented")
 
-//goland:noinspection GoErrorStringFormat
-var ErrGoModuleNotFound = errors.New("Go module not found")
+var ErrGoModuleNotFound = errors.New("no Go module found")
 
 // Recommendation errors
 var (

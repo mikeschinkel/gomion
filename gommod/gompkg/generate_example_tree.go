@@ -175,7 +175,7 @@ func generateNodeDeclarations(node *teatree.Node[GomionNodeData], builder *Strin
 			if !depOK {
 				continue
 			}
-			builder.WriteString(fmt.Sprintf("\t%s.AddChild(%s)\n", varName, depVar))
+			builder.WriteStringf("\t%s.AddChild(%s)\n", varName, depVar)
 		}
 		builder.WriteString("\n")
 		goto end
