@@ -85,3 +85,8 @@ statement = "discoverSingleRepoModules sets relDir from each config key and join
 id = "P16"
 kind = "deliverable"
 statement = "AppModel.loadRepoConfig returns the model it loads into, so bootstrap keeps the repo config (SA4005)"
+
+[[item]]
+id = "P17"
+kind = "deliverable"
+statement = "FileIntentTreeModel.SetFocusedNode is deleted: its only caller was the deleted restoreTreeState and it never took effect (SA4005)"
