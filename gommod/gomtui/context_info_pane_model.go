@@ -776,39 +776,6 @@ func (m ContextInfoPaneModel) truncateLine(line string, width int) string {
 	return ansi.Truncate(line, width, "")
 }
 
-// wrapTextToWidth wraps text to the specified width
-func wrapTextToWidth(text string, width int) []string {
-	var lines []string
-	var currentLine strings.Builder
-	var currentWidth int
-
-	words := strings.Fields(text)
-
-	for _, word := range words {
-		wordWidth := len(word)
-
-		if currentWidth == 0 {
-			currentLine.WriteString(word)
-			currentWidth = wordWidth
-		} else if currentWidth+1+wordWidth <= width {
-			currentLine.WriteString(" ")
-			currentLine.WriteString(word)
-			currentWidth += 1 + wordWidth
-		} else {
-			lines = append(lines, currentLine.String())
-			currentLine.Reset()
-			currentLine.WriteString(word)
-			currentWidth = wordWidth
-		}
-	}
-
-	if currentLine.Len() > 0 {
-		lines = append(lines, currentLine.String())
-	}
-
-	return lines
-}
-
 // =============================================================================
 // Helper functions for building context data
 // =============================================================================

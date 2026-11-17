@@ -2668,25 +2668,6 @@ func (m TaggingModel) GetKeyBindings() []teautils.KeyMeta {
 	return bindings
 }
 
-// isAnnotationContext returns true when the focused node supports annotation keys
-// (commits under Next Tag, or the Next Tag node itself)
-func (m TaggingModel) isAnnotationContext() bool {
-	node := m.treePane.FocusedNode()
-	if node == nil {
-		return false
-	}
-	data := node.Data()
-	// Next Tag node itself
-	if data.Kind == TNodeTag && data.IsNextTag {
-		return true
-	}
-	// Commit under Next Tag
-	if data.Kind == TNodeCommit && isUnderNextTag(node) {
-		return true
-	}
-	return false
-}
-
 // StatusIndicators implements StackViewer - returns right-side status indicators.
 func (m TaggingModel) StatusIndicators() []teastatus.StatusIndicator {
 	var indicators []teastatus.StatusIndicator

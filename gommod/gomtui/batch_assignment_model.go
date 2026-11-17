@@ -1666,15 +1666,6 @@ func (m BatchAssignmentModel) reorganizeTree() BatchAssignmentModel {
 	return m
 }
 
-// getFilesInGroup returns files that have at least one line assigned to the specified group.
-func (m BatchAssignmentModel) getFilesInGroup(groupID int) []dt.RelFilepath {
-	batch := m.review.ActiveBatch()
-	if batch == nil {
-		return nil
-	}
-	return batch.FilePathsForGroup(groupID)
-}
-
 // selectFile loads file content into both code panes
 func (m BatchAssignmentModel) selectFile(path dt.RelFilepath) (m2 BatchAssignmentModel) {
 	var fileChanges *gitutils.FileChanges
@@ -1858,38 +1849,6 @@ func (m BatchAssignmentModel) assignBlockToGroup(groupID int) (BatchAssignmentMo
 		"line_count", block.LineCount(),
 		"file", m.selectedFile,
 	)
-
-	// Update UI from CommitBatch
-	m = m.updateFileUI(m.selectedFile)
-
-	return m, m.requestSaveCmd()
-}
-
-// clearAllAssignments clears all block assignments in the currently selected file.
-// All blocks become unassigned (groupID = 0).
-func (m BatchAssignmentModel) clearAllAssignments() (BatchAssignmentModel, tea.Cmd) {
-	var batch *gompkg.CommitBatch
-	var forked bool
-
-	// Fork if editing a recommendation batch
-	m, forked = m.forkBatchIfNeeded()
-	if forked {
-		m.Logger.Info("Forked batch before clearing assignments")
-	}
-
-	if m.fileBlocks[m.selectedFile] == nil {
-		m.Logger.Warn("No block info for file", "file", m.selectedFile)
-		return m, nil
-	}
-
-	// Mutate CommitPlan (single source of truth)
-	batch = m.review.ActiveBatch()
-	if batch == nil {
-		return m, nil
-	}
-	batch.ClearFileAssignments(m.selectedFile)
-
-	m.Logger.Info("Cleared all assignments via CommitBatch", "file", m.selectedFile)
 
 	// Update UI from CommitBatch
 	m = m.updateFileUI(m.selectedFile)
@@ -2736,57 +2695,6 @@ func (m BatchAssignmentModel) requestImmediateSaveCmd() tea.Cmd {
 	}
 }
 
-// treeBorderColor returns the border color for the tree pane based on focus
-func (m BatchAssignmentModel) treeBorderColor() color.Color {
-	if m.focusedPane == FocusTree {
-		return m.palette.System.FocusBorder
-	}
-	return m.palette.System.Border
-}
-
-// currentPaneBorderColor returns the border color for the current pane based on focus
-func (m BatchAssignmentModel) currentPaneBorderColor() color.Color {
-	if m.focusedPane == FocusCode {
-		return m.palette.System.FocusBorder
-	}
-	return m.palette.System.Border
-}
-
-// requestGrouping creates a tea.Cmd that requests AI grouping suggestions
-func (m BatchAssignmentModel) requestGrouping(contextPrompt string) tea.Cmd {
-	return func() tea.Msg {
-		var req gompkg.GroupingRequest
-		var args askai.ClaudeCLIProviderArgs
-		var provider *askai.ClaudeCLIProvider
-		var ctx context.Context
-		var cancel context.CancelFunc
-		var timeout time.Duration
-		var batch *gompkg.CommitBatch
-		var err error
-
-		// Build request from current file blocks
-		req = gompkg.BuildGroupingRequest(m.fileBlocks, contextPrompt)
-
-		// Create provider with defaults
-		args = askai.DefaultClaudeCLIProviderArgs()
-		provider = askai.NewClaudeCLIProvider(args)
-
-		// Use provider's configured timeout (default 60s, but may be increased)
-		// Multiply by 3 for safety margin - AI requests can be slow with large diffs
-		timeout = time.Duration(provider.TimeoutSeconds) * time.Second * 3
-		ctx, cancel = context.WithTimeout(m.context, timeout)
-		defer cancel()
-
-		// Make AI request
-		batch, err = gompkg.RequestGrouping(ctx, provider, req)
-		if err != nil {
-			return groupingErrorMsg{err: err}
-		}
-
-		return groupingCompleteMsg{batch: batch}
-	}
-}
-
 // openBatchSelector opens the batch selector modal with current batches
 func (m BatchAssignmentModel) openBatchSelector() BatchAssignmentModel {
 	var items []BatchListItem
@@ -3408,87 +3316,6 @@ func deepCopyFileAssignments(assignments []*gompkg.FileAssignment) []*gompkg.Fil
 // =============================================================================
 // Context Pane Methods
 // =============================================================================
-
-// loadCommitGroupContext loads context data for a commit group node
-func (m BatchAssignmentModel) loadCommitGroupContext(groupID int) BatchAssignmentModel {
-	var batch *gompkg.CommitBatch
-	var group *gompkg.CommitGroup
-	var fileChanges *gitutils.FileChanges
-	var err error
-
-	batch = m.review.ActiveBatch()
-	if batch == nil {
-		return m
-	}
-
-	// Find the group
-	for _, g := range batch.Groups {
-		if g.ID == groupID {
-			group = g
-			break
-		}
-	}
-
-	if group == nil {
-		m.Logger.Warn("Commit group not found", "group_id", groupID)
-		return m
-	}
-
-	groupFiles := batch.FilePathsForGroup(groupID)
-	ctx := &CommitGroupContext{
-		GroupID:   groupID,
-		GroupName: group.Name,
-		Files:     make([]FileChangeSummary, 0, len(groupFiles)),
-	}
-
-	// Build file summaries
-	for _, filePath := range groupFiles {
-		fileChanges, err = m.repo.GetFileChanges(m.context, filePath)
-		if err != nil {
-			m.Logger.Warn("Failed to get file changes", "path", filePath, "error", err)
-			continue
-		}
-
-		summary := BuildFileSummary(fileChanges)
-
-		// Populate divergent groups from CommitBatch
-		allGroupIDs := batch.GetAllGroupIDsForFile(filePath)
-		var divergentGroupIDs []int
-		for _, gid := range allGroupIDs {
-			if gid != groupID {
-				divergentGroupIDs = append(divergentGroupIDs, gid)
-			}
-		}
-		if len(divergentGroupIDs) > 0 {
-			summary.DivergentGroups = make(map[int]int)
-			// Count lines assigned to each divergent group
-			if blockInfo, ok := m.fileBlocks[filePath]; ok {
-				for _, block := range blockInfo.Blocks {
-					ba := batch.FindBlockAssignment(filePath, block.Checksum)
-					if ba == nil {
-						continue
-					}
-					if ba.LineGroupIDs != nil {
-						for _, lineGID := range ba.LineGroupIDs {
-							if lineGID != 0 && lineGID != groupID {
-								summary.DivergentGroups[lineGID]++
-							}
-						}
-					} else if ba.GroupID != 0 && ba.GroupID != groupID {
-						summary.DivergentGroups[ba.GroupID] += block.LineCount()
-					}
-				}
-			}
-		}
-
-		ctx.Files = append(ctx.Files, summary)
-		ctx.TotalAdded += summary.AddedLines
-		ctx.TotalDeleted += summary.DeletedLines
-	}
-
-	m.contextPane = m.contextPane.SetCommitGroupContext(ctx)
-	return m
-}
 
 // loadDirectoryContext loads context data for a directory node.
 // groupID filters to files assigned to that commit group (0 = all files).

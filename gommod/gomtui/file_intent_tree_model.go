@@ -148,11 +148,6 @@ func (m FileIntentTreeModel) Tree() *teatree.Tree[teatree.File] {
 	return m.model.Tree()
 }
 
-// SetFocusedNode sets the focused node by ID
-func (m FileIntentTreeModel) SetFocusedNode(nodeID string) {
-	m.model = m.model.SetFocusedNode(nodeID)
-}
-
 // SetSize updates the model dimensions
 func (m FileIntentTreeModel) SetSize(width, height int) FileIntentTreeModel {
 	m.model = m.model.SetSize(width, height)

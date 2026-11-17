@@ -1016,25 +1016,6 @@ func (m FileIntentModel) PaneInnerHeight() int {
 	return m.PaneHeight() - PaneBorderLines
 }
 
-// findPlanFileset determines which module (if any) a file belongs to
-// Returns the module plan if file path starts with a module's RelPath, nil otherwise
-func (m FileIntentModel) findPlanFileset(filePath dt.RelFilepath) (fs *gompkg.PlanFileset) {
-	for i := 1; i < len(m.commitPlan.Filesets); i++ {
-		fs = m.commitPlan.Filesets[i]
-		// Check if file path starts with module path
-		// Handle both "module/file.go" and module at repo root (empty RelPath)
-		if !filePath.HasPrefix(fs.RelPath + "/") {
-			continue
-		}
-		goto end
-	}
-	// File not in any module (repo-level)
-	// Default to the non-moodule fileset
-	fs = m.commitPlan.Filesets[0]
-end:
-	return fs
-}
-
 // GetFileIntent gets the intent for a file path
 // Respects CommitScope:
 // - Multi-companion mode: uses CommitPlan directly (files span multiple filesets)
@@ -1650,76 +1631,6 @@ func (m FileIntentModel) removeAppliedFilesFromPlan(ignoredFiles, excludedFiles 
 	// Remove excluded files from plan
 	for _, fp := range excludedFiles {
 		delete(m.commitPlan.Files, fp)
-	}
-}
-
-// collectExpandedNodeIDs recursively collects IDs of all expanded nodes in the tree
-func (m FileIntentModel) collectExpandedNodeIDs() map[string]bool {
-	expandedIDs := make(map[string]bool)
-
-	// Get the tree from the model
-	tree := m.FolderTree.Tree()
-	if tree == nil {
-		return expandedIDs
-	}
-
-	// Walk all root nodes
-	for _, root := range tree.Nodes() {
-		m.collectExpandedFromNode(root, expandedIDs)
-	}
-
-	return expandedIDs
-}
-
-// collectExpandedFromNode recursively walks a node and its children, collecting expanded node IDs
-func (m FileIntentModel) collectExpandedFromNode(node *teatree.FileNode, expandedIDs map[string]bool) {
-	if node == nil {
-		return
-	}
-
-	// If this node is expanded, record its ID
-	if node.IsExpanded() {
-		expandedIDs[node.ID()] = true
-	}
-
-	// Recursively check all children (regardless of expansion state)
-	for _, child := range node.Children() {
-		m.collectExpandedFromNode(child, expandedIDs)
-	}
-}
-
-// restoreTreeState restores expansion state and focus to the rebuilt tree
-func (m FileIntentModel) restoreTreeState(expandedNodeIDs map[string]bool, focusedNodeID string) {
-	tree := m.FolderTree.Tree()
-	if tree == nil {
-		return
-	}
-
-	// Restore expanded state for all nodes that still exist
-	for _, root := range tree.Nodes() {
-		m.restoreExpandedState(root, expandedNodeIDs)
-	}
-
-	// Restore focused node if it still exists
-	if focusedNodeID != "" {
-		m.FolderTree.SetFocusedNode(focusedNodeID)
-	}
-}
-
-// restoreExpandedState recursively walks a node and restores expansion state from the saved IDs
-func (m FileIntentModel) restoreExpandedState(node *teatree.FileNode, expandedNodeIDs map[string]bool) {
-	if node == nil {
-		return
-	}
-
-	// If this node was expanded in the old tree, expand it in the new tree
-	if expandedNodeIDs[node.ID()] {
-		node.SetExpanded(true)
-	}
-
-	// Recursively restore state for all children
-	for _, child := range node.Children() {
-		m.restoreExpandedState(child, expandedNodeIDs)
 	}
 }
 

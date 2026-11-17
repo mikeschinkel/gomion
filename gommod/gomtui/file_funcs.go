@@ -1,7 +1,6 @@
 package gomtui
 
 import (
-	"context"
 	"fmt"
 	"image/color"
 	"os"
@@ -9,7 +8,6 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/mikeschinkel/go-dt"
-	"github.com/mikeschinkel/gomion/gommod/gitutils"
 )
 
 // ============================================================================
@@ -36,13 +34,6 @@ end:
 // These functions contain the actual I/O and business logic,
 // called by Cmd functions. They are testable and have clear names.
 // ============================================================================
-
-// loadGitStatus loads git status for a repository
-func loadGitStatus(ctx context.Context, userRepo *gitutils.Repo) (gitutils.FilesMap, error) {
-	return userRepo.FilesMap(ctx, &gitutils.StatusArgs{
-		HumanReadable: false,
-	})
-}
 
 // loadFileContent loads file content with size checking and truncation.
 // warningColor is used for the large-file warning header.

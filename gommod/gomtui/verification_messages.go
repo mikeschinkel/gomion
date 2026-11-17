@@ -59,13 +59,6 @@ type showVerificationWarningMsg struct {
 	modulePath string // Module path that needs verification
 }
 
-// verifyCachedMsg signals that cached verification results should be shown
-type verifyCachedMsg struct {
-	moduleInfo *goutils.ModuleInfo
-	result     *goutils.VerifyResult
-	isFresh    bool // true if files haven't changed since verification
-}
-
 // verifyRerunMsg signals user wants to re-run verification (ignore cache)
 type verifyRerunMsg struct {
 	moduleInfo *goutils.ModuleInfo

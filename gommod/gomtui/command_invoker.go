@@ -143,18 +143,9 @@ type setCommitPlanMsg struct {
 	plan *gompkg.CommitPlan
 }
 
-func (ci *CommandInvoker) requestCommitPlanSetCmd(plan *gompkg.CommitPlan) tea.Cmd {
-	return func() tea.Msg {
-		return setCommitPlanMsg{
-			plan: plan,
-		}
-	}
-}
-
 type saveCommitPlanMsg struct {
 	modRelPath dt.RelDirPath
 	repoRoot   dt.DirPath // The repo root to save to (identifies which plan)
-	sequence   int
 	showAlert  bool
 }
 
@@ -179,35 +170,17 @@ type debouncedSaveMsg struct {
 
 type toggleCommitScopeMsg struct{}
 
-func (ci *CommandInvoker) toggleCommitScopeCmd() tea.Cmd {
-	return func() tea.Msg {
-		return toggleCommitScopeMsg{}
-	}
-}
-
 // ============================================================================
 // UI Request Messages
 // ============================================================================
 
 type requestFileIntentUIMsg struct{}
 
-func (ci *CommandInvoker) requestFileIntentUICmd() tea.Cmd {
-	return func() tea.Msg {
-		return requestFileIntentUIMsg{}
-	}
-}
-
 // ============================================================================
 // Layout Messages
 // ============================================================================
 
 type resizeLayoutMsg struct{}
-
-func (ci *CommandInvoker) resizeLayoutCmd() tea.Cmd {
-	return func() tea.Msg {
-		return resizeLayoutMsg{}
-	}
-}
 
 type createLayoutMsg struct{}
 
@@ -392,22 +365,6 @@ func (ci *CommandInvoker) requestNextFileContentCmd(path dt.RelFilepath, remaini
 		return loadNextFileContentMsg{
 			path:           path,
 			remainingPaths: remaining,
-		}
-	}
-}
-
-// ============================================================================
-// Alert Messages
-// ============================================================================
-
-type alertMsg struct {
-	msg string
-}
-
-func (ci *CommandInvoker) alertCmd(msg string) tea.Cmd {
-	return func() tea.Msg {
-		return alertMsg{
-			msg: msg,
 		}
 	}
 }

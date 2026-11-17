@@ -327,7 +327,6 @@ func (m DiffPaneModel) updateViewport() DiffPaneModel {
 
 // renderLine renders a single line with gutter and highlighting
 func (m DiffPaneModel) renderLine(lineNum int, selected bool, isCursor bool) (result string) {
-	const gutterWidth = 2 // Gutter char + space
 	var gutterChar rune
 	var gutterColor color.Color
 	var gutterStyle lipgloss.Style

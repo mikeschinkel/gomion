@@ -140,14 +140,6 @@ end:
 	return fileDiff, err
 }
 
-// safeGetLine returns a line from a slice or empty string if out of bounds
-func safeGetLine(lines []string, index int) string {
-	if index < 0 || index >= len(lines) {
-		return ""
-	}
-	return lines[index]
-}
-
 // FileChanges represents file differences optimized for split pane rendering
 type FileChanges struct {
 	Path         dt.RelFilepath // File path

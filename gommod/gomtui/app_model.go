@@ -51,9 +51,6 @@ type AppModel struct {
 	// Multi-view navigation
 	viewStack *tealayout.StackLayoutModel // nil until first view is ready
 
-	// File Selection View state (legacy - will be replaced by viewStack)
-	layout FileIntentModel
-
 	// Takes View state
 	Takes      *gomcfg.PlanTakes
 	ActiveTake int // 1-based index

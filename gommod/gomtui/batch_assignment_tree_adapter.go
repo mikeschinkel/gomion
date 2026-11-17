@@ -67,11 +67,3 @@ func (a *batchTreeAdapter) Focus() {
 func (a *batchTreeAdapter) Blur() {
 	a.focused = false
 }
-
-// currentBorderColor returns the border color based on focus state.
-func (a *batchTreeAdapter) currentBorderColor() color.Color {
-	if a.focused {
-		return a.focusColor
-	}
-	return a.borderColor
-}

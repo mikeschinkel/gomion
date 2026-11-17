@@ -590,29 +590,6 @@ func (m BatchAssignmentTreeModel) getAllFiles() (files []dt.RelFilepath) {
 	return files
 }
 
-// cleanupEmptyDirs removes empty directory nodes up the tree
-func (m BatchAssignmentTreeModel) cleanupEmptyDirs(node *teatree.Node[BatchAssignmentNodeData]) {
-	data := node.Data()
-
-	// Only clean up directory nodes
-	if data.Kind != BANodeDirectory {
-		return
-	}
-
-	// If directory still has children, don't remove
-	if len(node.Children()) > 0 {
-		return
-	}
-
-	// Remove this empty directory
-	parent := node.Parent()
-	if parent != nil {
-		parent.RemoveChild(node.ID())
-		// Recurse up
-		m.cleanupEmptyDirs(parent)
-	}
-}
-
 // ensureDirectoryPath creates directory nodes as needed and returns the parent for the file
 func (m BatchAssignmentTreeModel) ensureDirectoryPath(
 	groupNode *teatree.Node[BatchAssignmentNodeData],

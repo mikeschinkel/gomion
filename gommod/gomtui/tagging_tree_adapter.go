@@ -67,11 +67,3 @@ func (a *taggingTreeAdapter) Focus() {
 func (a *taggingTreeAdapter) Blur() {
 	a.focused = false
 }
-
-// currentBorderColor returns the border color based on focus state.
-func (a *taggingTreeAdapter) currentBorderColor() color.Color {
-	if a.focused {
-		return a.focusColor
-	}
-	return a.borderColor
-}

@@ -44,9 +44,8 @@ type pushErrorMsg struct {
 type tagPushOfferMsg struct {
 	moduleInfo   *goutils.ModuleInfo
 	repoRoot     dt.DirPath
-	codeIsPushed bool               // whether code has been pushed since last commit
-	modulePath   goutils.ModulePath // Go module path (for cascade after push)
-	tagVersion   string             // Tag version (for cascade after push)
+	codeIsPushed bool   // whether code has been pushed since last commit
+	tagVersion   string // Tag version (for cascade after push)
 }
 
 // tagPushConfirmedMsg is sent when user confirms tag push

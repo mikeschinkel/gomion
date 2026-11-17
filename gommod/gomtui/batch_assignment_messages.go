@@ -4,11 +4,6 @@ import (
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
 )
 
-// requestGroupingMsg triggers a grouping request
-type requestGroupingMsg struct {
-	contextPrompt string
-}
-
 // groupingCompleteMsg indicates grouping completed successfully
 type groupingCompleteMsg struct {
 	batch *gompkg.CommitBatch
@@ -32,16 +27,6 @@ type recommendationCompleteMsg struct {
 // recommendationErrorMsg indicates recommendation failed
 type recommendationErrorMsg struct {
 	err error
-}
-
-// statusNotificationMsg displays a temporary status message to the user
-type statusNotificationMsg struct {
-	message string
-}
-
-// generateMessageStartMsg indicates message generation started for a group
-type generateMessageStartMsg struct {
-	groupID int
 }
 
 // generateMessageCompleteMsg indicates message generation completed successfully

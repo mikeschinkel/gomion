@@ -53,11 +53,3 @@ func (a *taggingRightAdapter) Focus() {
 func (a *taggingRightAdapter) Blur() {
 	a.focused = false
 }
-
-// currentBorderColor returns the border color based on focus state.
-func (a *taggingRightAdapter) currentBorderColor() color.Color {
-	if a.focused {
-		return a.focusColor
-	}
-	return a.borderColor
-}

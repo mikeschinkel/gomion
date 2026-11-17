@@ -2,14 +2,7 @@ package gomtui
 
 import (
 	"github.com/mikeschinkel/gomion/gommod/gompkg"
-	"github.com/mikeschinkel/gomion/gommod/goutils"
 )
-
-// cascadeCheckMsg is sent after tag+push to check for dependents
-type cascadeCheckMsg struct {
-	modulePath goutils.ModulePath
-	newVersion string // The newly created tag version
-}
 
 // cascadeFoundMsg is sent when dependents are found
 type cascadeFoundMsg struct {

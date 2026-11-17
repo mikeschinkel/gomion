@@ -38,8 +38,3 @@ type replaceRemoveErrorMsg struct {
 	moduleInfo *goutils.ModuleInfo
 	err        error
 }
-
-// replaceRestoredMsg is sent after replaces have been restored
-type replaceRestoredMsg struct {
-	moduleInfo *goutils.ModuleInfo
-}

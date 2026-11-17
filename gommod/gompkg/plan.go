@@ -1,7 +1,6 @@
 package gompkg
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -134,36 +133,4 @@ func Plan(ctx context.Context, startDir string, args PlanArgs) (result *PlanResu
 	result = &PlanResult{}
 end:
 	return result, err
-}
-
-// loadPlanFile loads an plan file which is a simple text file containing list of
-// diretories that contains go.mod files, one file per file.
-func loadPlanFile(file string) (files []dt.Filepath, err error) {
-	var fp dt.Filepath
-	var exists bool
-	var content []byte
-	var lines [][]byte
-
-	fp, err = dt.ParseFilepath(file)
-	if err != nil {
-		goto end
-	}
-	exists, err = fp.Exists()
-	if err != nil {
-		goto end
-	}
-	if !exists {
-		err = NewErr(dt.ErrFileNotExist, "filepath", file)
-	}
-	content, err = fp.ReadFile()
-	if err != nil {
-		goto end
-	}
-	lines = bytes.Split(content, []byte("\n"))
-	files = make([]dt.Filepath, len(lines))
-	for i, line := range lines {
-		files[i] = dt.Filepath(line)
-	}
-end:
-	return files, err
 }
