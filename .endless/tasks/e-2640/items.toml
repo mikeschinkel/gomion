@@ -48,7 +48,8 @@ statement = "Each deliberate err = nil that ineffassign flags stays, marked //no
 [[item]]
 id = "P9"
 kind = "deliverable"
-statement = "Each unused symbol Mike marked delete is gone, and each he marked keep carries //nolint:unused with a reason"
+statement = "Every symbol the unused linter flags in gommod is deleted; none is suppressed"
+verify = "golangci-lint's unused linter reports nothing in gommod, and grep -r 'nolint:unused' gommod finds nothing"
 
 [[item]]
 id = "P10"
