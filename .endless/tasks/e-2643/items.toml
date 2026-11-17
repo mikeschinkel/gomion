@@ -57,8 +57,8 @@ verify = "grep -rn 'func .* SetSize(\\|SetCursorLine\\|TestSetRoot' gommod/gomtu
 [[item]]
 id = "P11"
 kind = "deliverable"
-statement = "Every gomtui type has only value receivers"
-verify = "grep -rnE '^func \\(\\w+ \\*' gommod/gomtui finds no method on a model, modal or editor type"
+statement = "Every gomtui model, modal and editor has only value receivers, except RecordingModel, the GOMION_TUI_RECORD debugging wrapper that holds a mutex and appends frames"
+verify = "grep -rnE '^func \\(\\w+ \\*' gommod/gomtui finds only RecordingModel methods"
 
 [[item]]
 id = "P12"
