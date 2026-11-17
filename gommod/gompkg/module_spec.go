@@ -105,6 +105,10 @@ func (moduleSpecs ModuleSpecs) ScanDir(scanDir dt.DirPath, currentRepo dt.DirPat
 		// Check if already managed (skip if has .gomion/config.json)
 
 		managed, err = isRepoManaged(repoRoot)
+		if err != nil {
+			errs = AppendErr(errs, err)
+			continue
+		}
 		if managed {
 			continue
 		}

@@ -108,6 +108,7 @@ func loadInitFile(fp dt.Filepath) (files []dt.Filepath, err error) {
 	}
 	if !exists {
 		err = NewErr(dt.ErrFileNotExist, "filepath", fp)
+		goto end
 	}
 	content, err = fp.ReadFile()
 	if err != nil {

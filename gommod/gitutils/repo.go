@@ -37,6 +37,7 @@ func OpenRepo(ctx context.Context, dir dt.DirPath) (repo *Repo, err error) {
 	root = dt.DirPath(bytes.TrimSpace(out))
 	if root == "" {
 		err = ErrNotGitRepo
+		goto end
 	}
 	repo = &Repo{
 		Root: root,

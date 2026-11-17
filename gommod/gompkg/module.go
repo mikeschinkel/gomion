@@ -269,8 +269,9 @@ func discoverSingleRepoModules(repoRoot dt.DirPath, ms *ModuleSet) (err error) {
 
 	// Process each module from config
 	for moduleDir = range repoConfig.Modules {
-		// Determine module directory
-		moduleDir = dt.DirPathJoin(repoRoot, relDir.TrimPrefix("./"))
+		// Determine module directory; config keys are relative to the repo root
+		relDir = dt.PathSegments(moduleDir).TrimPrefix("./")
+		moduleDir = dt.DirPathJoin(repoRoot, relDir)
 
 		// Read go.mod
 		goModPath = dt.FilepathJoin(moduleDir, "go.mod")
@@ -307,6 +308,7 @@ func discoverSingleRepoModules(repoRoot dt.DirPath, ms *ModuleSet) (err error) {
 
 	// Second pass: build dependencies
 	for moduleDir = range repoConfig.Modules {
+		moduleDir = dt.DirPathJoin(repoRoot, dt.PathSegments(moduleDir).TrimPrefix("./"))
 		goModPath = dt.FilepathJoin(moduleDir, "go.mod")
 
 		mf, err = parseGoMod(goModPath)

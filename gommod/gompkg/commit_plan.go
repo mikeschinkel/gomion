@@ -280,7 +280,6 @@ func ParseCommitPlan(cfg gomcfg.CommitPlanV1) (plan *CommitPlan, err error) {
 		}
 		errs = AppendErr(errs, err)
 	}
-	err = CombineErrs(errs)
 
 	// Parse CommitReviews (per-module)
 	plan.CommitReviews = make(map[string]*CommitReview)
