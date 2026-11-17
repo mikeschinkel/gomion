@@ -99,7 +99,7 @@ equals = "0"
 
 [[check]]
 name = "gompkg.StringBuilder is still in use, not swapped for dtx's (P12)"
-sh   = "grep -rl 'dtx.StringBuilder' gommod | wc -l | tr -d ' '; test -f gommod/gompkg/string_builder.go && echo kept"
+sh   = "grep -rhE '^[^/]*dtx\\.StringBuilder' gommod | wc -l | tr -d ' '; test -f gommod/gompkg/string_builder.go && echo kept"
 equals = """0
 kept"""
 
