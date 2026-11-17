@@ -46,7 +46,7 @@ func DiscoverRequires(args *DiscoverRequiresArgs) (requires []RepoRequirement, e
 		if err != nil {
 			args.Writer.Errorf("failed to scan dir %s: %v", scanDir, err)
 			args.Logger.Warn("error scanning dir", "dir", scanDir, "error", err)
-			err = nil
+			err = nil //nolint:ineffassign // a dir that fails to scan is reported and skipped
 		}
 		if matches == nil {
 			continue

@@ -125,7 +125,7 @@ func ComputeModuleStatus(ctx context.Context, repo *gitutils.Repo, modulePath dt
 	if err != nil {
 		// Not fatal — module may have no tags yet
 		baselineTag = ""
-		err = nil
+		err = nil //nolint:ineffassign // a module with no tags has no baseline
 	}
 	result.BaselineTag = baselineTag
 

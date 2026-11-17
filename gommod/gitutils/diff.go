@@ -87,13 +87,13 @@ func (r *Repo) GetDiff(ctx context.Context, relPath dt.RelFilepath) (fileDiff *F
 	commitContent, err = r.GetFileAtHEAD(ctx, relPath)
 	if err != nil {
 		commitContent = nil
-		err = nil // Ignore error for new files
+		err = nil //nolint:ineffassign // a new file has no version at HEAD
 	}
 
 	actualContent, err = dt.FilepathJoin(r.Root, relPath).ReadFile()
 	if err != nil {
 		actualContent = nil
-		err = nil // File may not exist on disk (deleted file)
+		err = nil //nolint:ineffassign // a deleted file has no working-tree version
 	}
 
 	commitLines = []string{}

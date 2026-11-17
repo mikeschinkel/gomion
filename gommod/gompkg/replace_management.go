@@ -48,7 +48,7 @@ func SaveAndRemoveExternalReplaces(repoRoot, modDir dt.DirPath) (backup *Replace
 	goSumBytes, err = goSumPath.ReadFile()
 	if err != nil {
 		if os.IsNotExist(err) {
-			err = nil
+			err = nil //nolint:ineffassign // a module may have no go.sum
 			hasGoSum = false
 		} else {
 			err = NewErr(ErrFileOperation, "op", "read go.sum", "path", goSumPath, err)

@@ -120,7 +120,7 @@ func (c *VerifyCmd) Handle() (err error) {
 	moduleDir, err = dt.ParseDirPath(*verifyOpts.dir)
 	if err != nil {
 		moduleDir = "."
-		err = nil
+		err = nil //nolint:ineffassign // an unparseable --dir falls back to the current directory
 	}
 
 	moduleDir, err = moduleDir.Expand()

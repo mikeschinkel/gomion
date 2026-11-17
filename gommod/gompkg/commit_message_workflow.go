@@ -56,7 +56,7 @@ func GenerateWithAnalysis(ctx context.Context, args GenerateWithAnalysisArgs) (m
 		// Not fatal - warn and continue without analysis
 		args.Logger.Warn("Pre-commit analysis failed", "error", err)
 		dtx.Fprintf(args.Writer, "Warning: Analysis failed, continuing without analysis results\n\n")
-		err = nil
+		err = nil //nolint:ineffassign // analysis is optional; the failure was logged and shown
 		analysisResults = nil
 	}
 

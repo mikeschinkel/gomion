@@ -178,7 +178,7 @@ func maybeSkipEntry(ctx context.Context, root dt.DirPath, de *dt.DirEntry, repoD
 	switch {
 	case errors.Is(err, goutils.ErrRepoRootNotFound):
 		// Not in a git repo, include the module
-		err = nil
+		err = nil //nolint:ineffassign // a module outside any git repo is still included
 		skip = false
 		goto end
 	case err != nil:

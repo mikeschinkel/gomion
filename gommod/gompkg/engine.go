@@ -309,7 +309,7 @@ func (e *ReleaseEngine) gatherGitStatus(ctx context.Context, result *EngineResul
 	upstreamState, err = repo.UpstreamState(ctx)
 	if err != nil {
 		// No upstream - not fatal, skip it
-		err = nil
+		err = nil //nolint:ineffassign // a module with no upstream has no ahead/behind counts
 	} else {
 		if upstreamState.Ahead() > 0 {
 			result.Ahead = upstreamState.Ahead()
@@ -338,7 +338,7 @@ func (e *ReleaseEngine) gatherGitStatus(ctx context.Context, result *EngineResul
 			}
 		}
 		// Don't fail on tag comparison errors
-		err = nil
+		err = nil //nolint:ineffassign // tag comparison failures do not fail module status
 	}
 
 	// Calculate module relative path within repo

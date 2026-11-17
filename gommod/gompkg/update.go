@@ -105,7 +105,7 @@ func UpdateRepoRequires(args *UpdateRepoRequiresArgs) (result *UpdateRepoRequire
 	if err != nil {
 		// Log warning but don't fail - requires field is optional
 		args.Logger.Warn("could not discover requires", "error", err)
-		err = nil
+		err = nil //nolint:ineffassign // requires is optional; the failure was logged
 	}
 
 	// Update the requires field

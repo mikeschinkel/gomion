@@ -53,9 +53,10 @@ func resolveClaudeExe(claudeExe dt.Filepath) (resolved dt.Filepath) {
 	var err error
 	var status dt.EntryStatus
 
-	// If already an absolute path and exists, use it
+	// If already an absolute path and exists, use it; a Status error leaves
+	// status unset, which the check below treats as not found
 	if claudeExe.IsAbs() {
-		status, err = claudeExe.Status()
+		status, _ = claudeExe.Status()
 	}
 	if status == dt.IsFileEntry {
 		resolved = claudeExe
@@ -85,7 +86,8 @@ func resolveClaudeExe(claudeExe dt.Filepath) (resolved dt.Filepath) {
 		dt.FilepathJoin5(homeDir, ".nvm", "current", "bin", "claude"), // nvm-based install
 		"/usr/local/bin/claude",                                       // System-wide install
 	} {
-		status, err = candidate.Status()
+		// A Status error leaves status unset, so the candidate is skipped
+		status, _ = candidate.Status()
 		if status == dt.IsFileEntry {
 			resolved = candidate
 			goto end

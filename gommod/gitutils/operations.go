@@ -58,7 +58,7 @@ func (s Streamer) StageModuleFiles(moduleDir dt.DirPath) (err error) {
 	err = cmd.Run()
 	if err != nil {
 		// Ignore error if there's nothing staged
-		err = nil
+		err = nil //nolint:ineffassign // git restore --staged fails when nothing is staged
 	}
 
 	// Get all files with changes (modified, added, deleted, untracked)

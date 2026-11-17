@@ -257,7 +257,7 @@ func (store SnapshotStore) Delete() (err error) {
 	err = activeFile.Remove()
 	switch {
 	case dtx.NoFileOrDirErr(err):
-		err = nil
+		err = nil //nolint:ineffassign // an already-absent snapshot needs no removal
 	case err != nil:
 		errs = append(errs, NewErr(dt.ErrFailedToRemoveFile, activeFile.ErrKV(), err))
 	default:
@@ -269,7 +269,7 @@ func (store SnapshotStore) Delete() (err error) {
 	err = archiveFile.Remove()
 	switch {
 	case dtx.NoFileOrDirErr(err):
-		err = nil
+		err = nil //nolint:ineffassign // an already-absent archived snapshot needs no removal
 	case err != nil:
 		errs = append(errs, NewErr(dt.ErrFailedToRemoveFile, archiveFile.ErrKV(), err))
 	default:

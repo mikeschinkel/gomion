@@ -68,8 +68,8 @@ func (moduleSpecs ModuleSpecs) ScanDir(scanDir dt.DirPath, currentRepo dt.DirPat
 	for de, err = range scanDir.Walk() {
 		if err != nil {
 			// TODO — ONLY skip permission errors, fail on others
-			err = nil
-			continue // Skip access errors
+			err = nil //nolint:ineffassign // unreadable entries are skipped during the walk
+			continue
 		}
 
 		// Only process files
@@ -93,8 +93,8 @@ func (moduleSpecs ModuleSpecs) ScanDir(scanDir dt.DirPath, currentRepo dt.DirPat
 		// Find repo root
 		repoRoot, err = goutils.FindRepoRoot(moduleDir)
 		if err != nil {
-			err = nil
-			continue // Skip if not a git repo
+			err = nil //nolint:ineffassign // a module outside any git repo is skipped
+			continue
 		}
 
 		// Skip if this is the current repo
