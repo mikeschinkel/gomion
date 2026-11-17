@@ -1,0 +1,109 @@
+# Verification suite for E-2640: clear gommod's golangci-lint v2.15.0
+# findings so just lint passes.
+#
+# DO NOT EDIT unless you ARE E-2640.
+#
+# Recipes that run go do so with GOWORK set to the go.work gowork.sh writes,
+# beside this file: from a worktree, the modules' relative replace paths
+# resolve at the wrong depth, and a dependency with uncommitted edits is
+# taken as committed. gowork.sh explains.
+
+schema = 1
+task   = "E-2640"
+
+# ── This task's own tests first, fail-fast ─────────────────────────────
+
+[[check]]
+name = "goutils finds an import only in a _windows.go file (P7) and honours build constraints"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+cd gommod/goutils/test
+go test -tags test -count=1 -run 'TestScanProductionImports_FindsOSSpecificImport|TestDetectImportability_IgnoresExcludedFiles' ./... >/dev/null
+"""
+
+# ── The project's tests, vet and lint ─────────────────────────────────
+
+# askai runs with neither AI CLI on PATH: its live calls cannot
+# authenticate under the runner's temp HOME, so its provider cases skip.
+[[check]]
+name = "just test passes (P11)"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+PATH="$(dirname "$(command -v go)"):$(dirname "$(command -v just)"):/usr/bin:/bin" \
+  just test >/dev/null
+"""
+
+[[check]]
+name = "just vet passes (P11)"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+just vet >/dev/null
+"""
+
+[[check]]
+name = "just lint exits 0 across gommod, cmd/gomion and the test modules (P1, P3-P5, P9, P10)"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+just lint 2>&1 | grep -c '^0 issues\\.$'
+"""
+equals = "8"
+
+# ── P2: the config disables S1021 and QF1008 and nothing else ──────────
+
+[[check]]
+name = "the root .golangci.yml keeps the default staticcheck set minus S1021 and QF1008 only"
+sh   = "sed -n '/checks:/,$p' .golangci.yml | grep -E '^ *- ' | tr -d ' -' | tr '\\n' ' '"
+equals = "all ST1000 ST1003 ST1016 ST1020 ST1021 ST1022 S1021 QF1008 "
+
+[[check]]
+name = "no gommod or cmd module carries its own golangci config"
+sh   = "git ls-files | grep -c 'golangci' "
+equals = "1"
+
+# ── Suppression only where the plan allows it ──────────────────────────
+
+[[check]]
+name = "no unused, errcheck or staticcheck finding is suppressed (P4, P5, P9)"
+sh   = "grep -rE 'nolint:(unused|errcheck|staticcheck)' gommod | wc -l | tr -d ' '"
+equals = "0"
+
+[[check]]
+name = "each //nolint:ineffassign gives its reason (P8)"
+sh   = "grep -rn 'nolint:ineffassign' gommod | grep -v 'err = nil //nolint:ineffassign // [a-z]' | wc -l | tr -d ' '"
+equals = "0"
+
+[[check]]
+name = "sixteen deliberate err = nil clears stay, marked (P8)"
+sh   = "grep -r 'err = nil //nolint:ineffassign' gommod | wc -l | tr -d ' '"
+equals = "16"
+
+# ── P6: no deprecated parsing in goutils ───────────────────────────────
+
+[[check]]
+name = "goutils no longer calls parser.ParseDir or uses ast.Package"
+sh   = "grep -rE 'parser\\.ParseDir|ast\\.Package' gommod/goutils | wc -l | tr -d ' '"
+equals = "0"
+
+# ── P10: QF1012 sites use WriteStringf ─────────────────────────────────
+
+[[check]]
+name = "no WriteString(fmt.Sprintf(...)) is left in gommod"
+sh   = "grep -rE '\\.WriteString\\(fmt\\.Sprintf\\(' gommod | wc -l | tr -d ' '"
+equals = "0"
+
+# ── P12, P13: exclusions hold ──────────────────────────────────────────
+
+[[check]]
+name = "gompkg.StringBuilder is still in use, not swapped for dtx's (P12)"
+sh   = "grep -rl 'dtx.StringBuilder' gommod | wc -l | tr -d ' '; test -f gommod/gompkg/string_builder.go && echo kept"
+equals = """0
+kept"""
+
+[[check]]
+name = "gomtui's SetSize methods keep their names (P13)"
+sh   = "git diff main...HEAD -- gommod/gomtui | grep -E '^[-+]func .*\\) (SetSize|WithSize)\\(' | wc -l | tr -d ' '"
+equals = "0"
