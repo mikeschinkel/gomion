@@ -56,8 +56,14 @@ func (p *CodexCLIProvider) Ask(ctx context.Context, prompt string) (response str
 		goto end
 	}
 	tmpPath = tmpFile.Name()
-	tmpFile.Close()
-	defer os.Remove(tmpPath)
+	defer func() {
+		err = CombineErrs([]error{err, os.Remove(tmpPath)})
+	}()
+	err = tmpFile.Close()
+	if err != nil {
+		err = NewErr(ErrAskAI, "operation", "close_temp_file", err)
+		goto end
+	}
 
 	// Create command: codex exec - --color never --output-last-message <tmpFile>
 	// The '-' means read prompt from stdin

@@ -1445,7 +1445,11 @@ func (m FileIntentModel) HandleDrillDown(msg DrillDownMsg, args DrillDownArgs) (
 					scopedFiles[fp] = entry
 				}
 			}
-			review.PruneStaleFiles(scopedFiles)
+			_, err = review.PruneStaleFiles(scopedFiles)
+			if err != nil {
+				err = NewErr(ErrCreatingBatchAssignment, err)
+				goto end
+			}
 		}
 
 		// Create BatchAssignmentModel

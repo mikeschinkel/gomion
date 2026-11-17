@@ -48,7 +48,9 @@ func PersistResult(result *Results, cacheKey string) (err error) {
 		err = NewErr(ErrPrecommit, "operation", "create_cache_file", err)
 		goto end
 	}
-	defer file.Close()
+	defer func() {
+		err = CombineErrs([]error{err, file.Close()})
+	}()
 
 	_, err = file.Write(data)
 	if err != nil {

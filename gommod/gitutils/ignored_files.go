@@ -181,7 +181,9 @@ func appendPatternsToFile(filePath dt.Filepath, patterns []string) (err error) {
 	if err != nil {
 		goto end
 	}
-	defer f.Close()
+	defer func() {
+		err = CombineErrs([]error{err, f.Close()})
+	}()
 
 	// Ensure file ends with newline before appending
 	if len(existingContent) > 0 && existingContent[len(existingContent)-1] != '\n' {
