@@ -70,3 +70,8 @@ statement = "Does not swap gompkg.StringBuilder for dtx.StringBuilder"
 id = "P13"
 kind = "exclusion"
 statement = "Does not rename gomtui's SetSize methods or change receiver kinds"
+
+[[item]]
+id = "P14"
+kind = "deliverable"
+statement = "gommod compiles again: renderModuleInfoContent and renderActionsContent use gompkg.StringBuilder, which 4ffdbef left half-converted"
