@@ -17,8 +17,8 @@ verify = "grep os.Exit gommod/run_cli.go finds nothing"
 [[item]]
 id = "P3"
 kind = "deliverable"
-statement = "Everything RunCLI writes, including the errors printed before the Writer exists, goes to the StdIO it was given, and the cliutil Writer is created with that StdIO"
-verify = "the in-process test captures the output in its buffers"
+statement = "When RunCLIArgs.Writer is set, RunCLI uses it as the Writer, applies -q and -v to it with WithQuiet and WithVerbosity, and hands it to CreateWriterLogger; otherwise CreateWriterLogger builds the Writer from IO. Errors printed before the Writer exists go to the supplied Writer's ErrWriter() when set, else to IO's stderr"
+verify = "the in-process tests capture all output, including an options parse error, in a testutil.BufferedWriter and in a StdIO over buffers"
 
 [[item]]
 id = "P4"
