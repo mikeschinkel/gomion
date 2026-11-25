@@ -47,3 +47,9 @@ statement = "Does not thread the run-wide DirsProvider into gompkg's per-directo
 id = "P8"
 kind = "exclusion"
 statement = "Does not change how repo setup reads its directory argument"
+
+[[item]]
+id = "P9"
+kind = "deliverable"
+statement = "RunCLI passes its DirsProvider to WriterLoggerArgs, so the log file lands under that provider's CLI config dir"
+verify = "the in-process test finds the log under its temp root"
