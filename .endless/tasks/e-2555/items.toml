@@ -35,7 +35,7 @@ verify = "a test in gompkg's test module calls it with two directories and gets 
 [[item]]
 id = "P6"
 kind = "deliverable"
-statement = "A test in the root test module runs RunCLI in-process with buffered streams and a DirsProvider under t.TempDir(), and shows the root config is read from under that root and nothing touches the real user config dir"
+statement = "A test in the root test module runs RunCLI in-process with a testutil.BufferedWriter and a DirsProvider under t.TempDir(), and shows the root config is read from under that root, the log file is written under it, and nothing touches the real user config dir"
 verify = "go test ./... in test/"
 
 [[item]]
