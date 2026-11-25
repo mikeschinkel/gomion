@@ -5,7 +5,7 @@
 [[item]]
 id = "P1"
 kind = "deliverable"
-statement = "gommod.RunCLI has the signature RunCLI(args []string, cliArgs RunCLIArgs) int, where RunCLIArgs holds IO dt.StdIO and DirsProvider *cfgstore.DirsProvider, and nil for either means the process default"
+statement = "gommod.RunCLI has the signature RunCLI(args []string, cliArgs RunCLIArgs) int, where RunCLIArgs holds IO dt.StdIO, Writer cliutil.Writer and DirsProvider *cfgstore.DirsProvider, each optional, and nil for IO or DirsProvider means the process default"
 verify = "go build ./... in gommod and cmd/gomion"
 
 [[item]]
