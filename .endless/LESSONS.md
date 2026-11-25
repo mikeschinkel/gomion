@@ -164,3 +164,7 @@ In gomion (session for E-2610), a stray 'cli' binary appeared in the repo root, 
 ### [2026-11-16] Don't explain git basics back to Mike when he raises an architecture concern
 In gomion (session for E-2610), Mike asked whether removing a large binary from history with git filter-repo exposed a big issue in Endless's architecture, since every later SHA changes. I answered by telling him rewriting is always possible and that SHA changes are how git works, not an Endless problem. He already knew both; his concern was that a rewrite could corrupt Endless with no way to recover. Answer the concern he raised, at his level, and don't restate fundamentals or reframe his question as one he wasn't asking.
 - **Project**: gomion
+
+### [2026-11-24] When planning a test seam, check go-testutil for an existing test double before specifying only raw streams
+Planning E-2555 (RunCLI takes RunCLIArgs), I wrote P3 as 'the cliutil Writer is created with that StdIO', so the only way a test could capture output was by handing in a StdIO over buffers. Mike pointed out that go-testutil already has BufferedWriter (buffered_writer.go in github.com/mikeschinkel/go-testutil), a cliutil.Writer built for tests, and the plan ignored injecting it directly. Why it matters: a seam that only accepts the lowest-level input makes tests rebuild assertions that a house test double already provides. Next time I plan an injection point, I'll look in go-testutil (and the other go-pkgs) for a test double of the interface involved, and offer injecting it as an option.
+- **Project**: gomion
