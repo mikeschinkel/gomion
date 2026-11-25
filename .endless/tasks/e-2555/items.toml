@@ -53,3 +53,9 @@ id = "P9"
 kind = "deliverable"
 statement = "RunCLI passes its DirsProvider to WriterLoggerArgs, so the log file lands under that provider's CLI config dir"
 verify = "the in-process test finds the log under its temp root"
+
+[[item]]
+id = "P10"
+kind = "deliverable"
+statement = "A test in the root test module runs RunCLI in-process with a StdIO over buffers and no Writer, and shows -q suppresses output that the same command prints without it"
+verify = "go test ./... in test/"
