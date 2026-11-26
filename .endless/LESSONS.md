@@ -168,3 +168,7 @@ In gomion (session for E-2610), Mike asked whether removing a large binary from 
 ### [2026-11-24] When planning a test seam, check go-testutil for an existing test double before specifying only raw streams
 Planning E-2555 (RunCLI takes RunCLIArgs), I wrote P3 as 'the cliutil Writer is created with that StdIO', so the only way a test could capture output was by handing in a StdIO over buffers. Mike pointed out that go-testutil already has BufferedWriter (buffered_writer.go in github.com/mikeschinkel/go-testutil), a cliutil.Writer built for tests, and the plan ignored injecting it directly. Why it matters: a seam that only accepts the lowest-level input makes tests rebuild assertions that a house test double already provides. Next time I plan an injection point, I'll look in go-testutil (and the other go-pkgs) for a test double of the interface involved, and offer injecting it as an option.
 - **Project**: gomion
+
+### [2026-11-25] Being blocked by another task is not a con of a plan option
+Planning E-2672 (go-cfgstore WriterLoggerArgs gaining Writer and DirsProvider), I listed 'blocked by E-2673' as a con of one option and 'does not depend on E-2673' as a pro of another. Mike: he has never told me that a less-than-optimal design is better if it avoids a blocker, and I should not assume it as a general concern. Waiting on another task is sequencing, not a cost of the design. Next time, compare options on what the result costs, and leave dependencies out of the pros and cons unless Mike says timing matters for that task.
+- **Project**: gomion
