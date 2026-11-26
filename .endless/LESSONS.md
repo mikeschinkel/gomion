@@ -176,3 +176,7 @@ Planning E-2672 (go-cfgstore WriterLoggerArgs gaining Writer and DirsProvider), 
 ### [2026-11-25] When every option has a significant con, reframe the question instead of presenting it
 Planning E-2672, I asked what CreateWriterLogger should do with IO, Quiet and Verbosity when a Writer is supplied, and every option had a real con. One con, 'Quiet: false cannot be told apart from not set', showed the actual problem: WriterLoggerArgs represents Quiet wrongly. Mike: options that all carry significant cons mean we are asking the wrong question. Next time, when each option pays a real cost, look for the modelling flaw the cons point at and ask about that.
 - **Project**: gomion
+
+### [2026-11-25] Don't invent a requirement from an ambiguous phrase; ask what it means
+Planning E-2672 and E-2555 (go-cfgstore WriterLoggerArgs and gomion RunCLI), Mike said 'Let's not leave a replace land mine; lets establish blockers as needed.' I read it as 'gomion must keep compiling between the landings of dependent tasks', reversed the E-2673/E-2674 order on that basis, and offered options built on it. Mike had never given that requirement; the land mine was the replace directive itself, which lets gomion silently build against unreleased local code. When a short instruction can mean more than one thing, ask which, rather than acting on a requirement I supplied.
+- **Project**: gomion
