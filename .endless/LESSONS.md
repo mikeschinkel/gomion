@@ -172,3 +172,7 @@ Planning E-2555 (RunCLI takes RunCLIArgs), I wrote P3 as 'the cliutil Writer is 
 ### [2026-11-25] Being blocked by another task is not a con of a plan option
 Planning E-2672 (go-cfgstore WriterLoggerArgs gaining Writer and DirsProvider), I listed 'blocked by E-2673' as a con of one option and 'does not depend on E-2673' as a pro of another. Mike: he has never told me that a less-than-optimal design is better if it avoids a blocker, and I should not assume it as a general concern. Waiting on another task is sequencing, not a cost of the design. Next time, compare options on what the result costs, and leave dependencies out of the pros and cons unless Mike says timing matters for that task.
 - **Project**: gomion
+
+### [2026-11-25] When every option has a significant con, reframe the question instead of presenting it
+Planning E-2672, I asked what CreateWriterLogger should do with IO, Quiet and Verbosity when a Writer is supplied, and every option had a real con. One con, 'Quiet: false cannot be told apart from not set', showed the actual problem: WriterLoggerArgs represents Quiet wrongly. Mike: options that all carry significant cons mean we are asking the wrong question. Next time, when each option pays a real cost, look for the modelling flaw the cons point at and ask about that.
+- **Project**: gomion
