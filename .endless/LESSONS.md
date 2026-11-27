@@ -184,3 +184,7 @@ Planning E-2672 and E-2555 (go-cfgstore WriterLoggerArgs and gomion RunCLI), Mik
 ### [2026-11-25] An accepted decision outranks older CLAUDE.md text; check decisions before citing a project rule
 Planning E-2672, I called removing gomion's replace directives a con because it 'goes against gomion's own rule that in-flux dependencies use replace directives', citing CLAUDE.md text from 2025-11-29. ED-1639 (accepted 2026-10-27) says publishable Go modules require siblings by published version and carry no replace directive, with local development through an uncommitted go.work. Mike: that CLAUDE.md text is obsolete legacy from before he learned the problems with replace directives. Before citing a project rule as a cost, search the accepted decisions (endless decision list --all) for one that covers it, and treat the newer decision as authority.
 - **Project**: gomion
+
+### [2026-11-26] Needs-plan options must show code, not describe it
+In E-2651's /needs-plan (gomion's move to go-cliutil v0.6.0), I described Q4's options for gomion's ConfigFunc in prose and claimed a con of 'about 10 lines of gomion code' without showing them. Mike: 'I do not understand the cons of option B nor the 10 lines... I need to see the code.' When an option is a code shape, show the code for each option in the question, so he can judge the cost himself rather than take my word for it.
+- **Project**: gomion
