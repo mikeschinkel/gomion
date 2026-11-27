@@ -197,7 +197,7 @@ equals = """1
 name = "gompkg.ParseConfig takes a cliutil.Config and gompkg.Config has no Options, Logger or Writer field (P9)"
 sh   = """
 grep -c '^func ParseConfig(cfg cliutil.Config) (c \\*Config, err error)' gommod/gompkg/config.go
-sed -n '/^type Config struct/,/^}/p' gommod/gompkg/config.go | grep -cE '^\\s+(Options|Logger|Writer)\\b'
+sed -n '/^type Config struct/,/^}/p' gommod/gompkg/config.go | grep -E '^\\s+(Options|Logger|Writer)\\b' | wc -l | tr -d ' '
 """
 equals = """1
 0"""
@@ -211,13 +211,13 @@ equals = "2"
 
 [[check]]
 name = "RunCLI takes no arguments and gains no StdIO or DirsProvider injection (P19)"
-sh   = "grep -cE '^func RunCLI\\(\\) \\{$' gommod/run_cli.go; grep -cE 'StdIO|DirsProvider|RunCLIArgs' gommod/run_cli.go"
+sh   = "grep -cE '^func RunCLI\\(\\) \\{$' gommod/run_cli.go; grep -E 'StdIO|DirsProvider|RunCLIArgs' gommod/run_cli.go | wc -l | tr -d ' '"
 equals = """1
 0"""
 
 [[check]]
 name = "no gomion go.mod loses a replace directive (P20)"
-sh   = "git diff main...HEAD -- '*go.mod' | grep -c '^-replace'"
+sh   = "git diff main...HEAD -- '*go.mod' | grep '^-replace' | wc -l | tr -d ' '"
 equals = "0"
 
 [[check]]
