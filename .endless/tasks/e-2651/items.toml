@@ -111,3 +111,8 @@ statement = "Does not add a --verbose alias for a verbosity level"
 id = "P22"
 kind = "deliverable"
 statement = "RootConfigV1.Merge keeps the CLI config's scan_dirs and module_specs unless the project config sets them, now that CLIConfigFunc also reads <cwd>/.gomion/config.json"
+
+[[item]]
+id = "P23"
+kind = "deliverable"
+statement = "gomcfg.LoadRootConfigV1 and gomcfg.ErrParsingFlags, which nothing calls any more, are deleted"
