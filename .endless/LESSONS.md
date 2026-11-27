@@ -188,3 +188,7 @@ Planning E-2672, I called removing gomion's replace directives a con because it 
 ### [2026-11-26] Needs-plan options must show code, not describe it
 In E-2651's /needs-plan (gomion's move to go-cliutil v0.6.0), I described Q4's options for gomion's ConfigFunc in prose and claimed a con of 'about 10 lines of gomion code' without showing them. Mike: 'I do not understand the cons of option B nor the 10 lines... I need to see the code.' When an option is a code shape, show the code for each option in the question, so he can judge the cost himself rather than take my word for it.
 - **Project**: gomion
+
+### [2026-11-26] Plan detail looked like a regression; Mike preferred the app-specific fix
+In E-2651 (gomion move to go-cliutil v0.6.0) I flagged that cfgstore.CLIConfigArgs{} also loads <cwd>/.gomion/config.json, the RepoConfigV1 file, and that RootConfigV1.Merge returning the project copy would swap the user's scan_dirs for empty ones. I recommended loading the CLI dir only and argued a custom Merge would 'only ever merge an empty value'. Mike called that much ado about nothing: go-cfgstore's Merge hook exists so the app resolves such conflicts, and a Merge that keeps the CLI value when the project's is empty is the correct, simple fix. When a go-cfgstore load misbehaves, fix it in the app's RootConfig.Merge before narrowing which dirs load.
+- **Project**: gomion
