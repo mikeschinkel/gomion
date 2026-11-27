@@ -26,6 +26,16 @@ go test -tags test -count=1 ./... >/dev/null
 """
 
 [[check]]
+name = "no command flag takes --force/-f, --timeout/-t or --dry-run, and a -f clash is caught (P27)"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+cd gommod/gomcmds/test
+go test -tags test -count=1 -run 'TestOmittedGlobalsStayReserved|TestReservedShortcutClashIsCaught' -v ./... | grep -c '^--- PASS'
+"""
+equals = "2"
+
+[[check]]
 name = "goutils.ChooseVerifySettings is tested per precedence branch (P13)"
 sh   = """
 set -e
