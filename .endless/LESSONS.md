@@ -200,3 +200,7 @@ While researching E-2512 (bubbletea/ultraviolet forks), I told Mike that rebasin
 ### [2026-11-26] Put narrow-domain diagnostic knowledge in code comments at the point of failure, not CLAUDE.md
 In E-2512/E-2683 (JediTerm CBT rendering fix in gomion's TUI), I proposed a CLAUDE.md entry so a future session wouldn't spend a day rediscovering the fix. Mike rejected it: CLAUDE.md loads into every session, and most sessions have nothing to do with the TUI. Instead, leave symptom-first comments (using the words someone would search for) where a diagnosis or a change has to pass: the program setup, the go.mod replace line, the trace/logging hook. Back them with a guard test whose failure message names the fix.
 - **Project**: gomion
+
+### [2026-11-26] Freeing a standard shortcut is a cost, not a benefit
+In E-2651 (gomion on go-cliutil v0.6.0) I said omitting the unused --force and --timeout globals 'frees -f and -t for commands'. Mike pointed out that gomion commands will likely need force/timeout later, and then a command that took -f or -t for something else would make those letters nonstandard. Conventional shortcuts like -f (force), -t (timeout) and -n (dry-run) carry meaning users already know; treat reusing them for anything else as a cost, and keep them reserved for their usual meaning even when the flag itself is omitted.
+- **Project**: gomion
