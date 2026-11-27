@@ -29,3 +29,29 @@ statement = "Keeps the ultraviolet replace and does not change the ultraviolet f
 id = "P5"
 kind = "exclusion"
 statement = "Does not change go-tealeaves' bubbletea requires"
+
+[[item]]
+id = "P6"
+kind = "deliverable"
+statement = "A test fails, naming the ultraviolet fork fix, when rendering under JediTerm env emits CBT (ESC[Z)"
+verify = "the test passes with the fork; with the ultraviolet replace removed it fails and its message names branch feat/jediterm-autodetect and ultraviolet PR #101"
+detail = "Set TERMINAL_EMULATOR=JetBrains-JediTerm and TERM=xterm-256color, drive the real renderer with hard tabs on through a view change that emits CBT without the fork, and assert no ESC[Z in the output. Prove the frame emits CBT without the fork before relying on it."
+
+[[item]]
+id = "P7"
+kind = "deliverable"
+statement = "The program-options block in gomtui/tui.go carries a symptom-first comment covering the JediTerm CBT cause, the fix and the manual fallback"
+verify = "grep -n 'GoLand' gommod/gomtui/tui.go lands on the comment; it names garbled rendering after view changes, CBT, the ultraviolet fork branch and PR #101, the inactive bubbletea feat/without-caps + ultraviolet feat/disable-caps fallback, GOMION_TUI_TRACE, and the guard test"
+detail = "Replaces the commented-out WithoutCaps block, which half-describes the fix and would not compile."
+
+[[item]]
+id = "P8"
+kind = "deliverable"
+statement = "The ultraviolet replace in gommod/go.mod and in each test module's go.mod carries a one-line comment saying it holds the JediTerm fix and pointing to gomtui/tui.go"
+verify = "grep -B1 'replace github.com/charmbracelet/ultraviolet' on every gomion go.mod shows the comment, and it survives just tidy"
+
+[[item]]
+id = "P9"
+kind = "deliverable"
+statement = "The GOMION_TUI_TRACE setup in gomtui/tui.go notes that ESC[Z in the trace means CBT and points to the JediTerm comment"
+verify = "grep -n 'ESC\\[Z\\|CBT' gommod/gomtui/tui.go shows the note beside GOMION_TUI_TRACE"
