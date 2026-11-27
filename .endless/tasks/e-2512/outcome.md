@@ -62,6 +62,6 @@ Choosing among these is E-2518's job. This task does not decide it.
 
 ## Addendum: after the uv fork was rebased (2026-11-26)
 
-Mike rebased `feat/jediterm-autodetect` onto upstream main 8ed4998 (it is now 6e64791). gomion builds against that checkout through its `replace`, and with gomion's current pins (`bubbletea v2.0.2`, `x/ansi v0.11.6`) **ultraviolet no longer compiles**. `uv.go` needs `ansi.ProgramState*`/`ansi.ProgramStatusKind*`, which first appear in x/ansi v0.12.0. With `bubbletea v2.2.0` (which brings in x/ansi v0.12.0) plus the rebased uv fork, bubbletea and ultraviolet compile. So once the fork is rebased, gomion has to move to bubbletea v2.2.0, or at least x/ansi v0.12.0. The bubbletea `replace` adds nothing and can go.
+Mike rebased `feat/jediterm-autodetect` onto upstream main 8ed4998 (it is now 6e64791). The rebased fork requires x/ansi v0.11.9, which MVS selects over gomion's v0.11.6 pin, so gomion still builds at its current pins. The only errors left are the existing go-cliutil and tealayout ones. An earlier version of this addendum said the rebase broke the build. That was wrong: the result came from a scratch `-modfile` copy that stayed on x/ansi v0.11.6. The bubbletea `replace` still adds nothing, and moving to v2.2.0 is optional, an upgrade rather than a fix.
 
 Mike's decision (2026-11-26): keep the uv fork. The hard-tab workaround was rejected as fragile complexity, adopted only to avoid maintaining a trivial fork.
