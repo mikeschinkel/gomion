@@ -106,3 +106,8 @@ statement = "Does not remove replace directives from gomion go.mod files"
 id = "P21"
 kind = "exclusion"
 statement = "Does not add a --verbose alias for a verbosity level"
+
+[[item]]
+id = "P22"
+kind = "deliverable"
+statement = "RootConfigV1.Merge keeps the CLI config's scan_dirs and module_specs unless the project config sets them, now that CLIConfigFunc also reads <cwd>/.gomion/config.json"
