@@ -116,3 +116,8 @@ statement = "RootConfigV1.Merge keeps the CLI config's scan_dirs and module_spec
 id = "P23"
 kind = "deliverable"
 statement = "gomcfg.LoadRootConfigV1 and gomcfg.ErrParsingFlags, which nothing calls any more, are deleted"
+
+[[item]]
+id = "P24"
+kind = "deliverable"
+statement = "gompkg.Plan prints its repo list through the run's Writer instead of fmt.Printf"
