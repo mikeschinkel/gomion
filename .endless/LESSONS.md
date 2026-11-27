@@ -204,3 +204,7 @@ In E-2512/E-2683 (JediTerm CBT rendering fix in gomion's TUI), I proposed a CLAU
 ### [2026-11-26] Freeing a standard shortcut is a cost, not a benefit
 In E-2651 (gomion on go-cliutil v0.6.0) I said omitting the unused --force and --timeout globals 'frees -f and -t for commands'. Mike pointed out that gomion commands will likely need force/timeout later, and then a command that took -f or -t for something else would make those letters nonstandard. Conventional shortcuts like -f (force), -t (timeout) and -n (dry-run) carry meaning users already know; treat reusing them for anything else as a cost, and keep them reserved for their usual meaning even when the flag itself is omitted.
 - **Project**: gomion
+
+### [2026-11-26] A task owns making its own land possible
+In E-2651, endless worktree land failed because main had an uncommitted edit to gommod/gomcmds/repo_cmd.go. I said the edit wasn't mine and told Mike how he could clear it. Mike: it's the task's responsibility to make sure it can land. That means reporting the dirty main, showing exactly what the change is, and proposing a resolution, instead of handing the problem back. Before a handoff, check main for uncommitted changes to files the branch touches, and bring a concrete proposal.
+- **Project**: gomion
