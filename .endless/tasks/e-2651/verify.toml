@@ -1,0 +1,226 @@
+# Verification suite for E-2651: move gomion's commands to go-cliutil
+# v0.6.0's HandleArgs, CommandFunc registration, typed defaults and
+# GlobalOptions, with command-line tests per command.
+#
+# DO NOT EDIT unless you ARE E-2651.
+#
+# Checks that run go do so with GOWORK set to the go.work gowork.sh writes,
+# beside this file: from a worktree, the modules' relative replace paths
+# resolve at the wrong depth. gowork.sh explains.
+#
+# The binary checks build cmd/gomion and run it under the runner's temp HOME,
+# so the config they plant at ~/.config/gomion/config.json is a throwaway.
+
+schema = 1
+task   = "E-2651"
+
+# ── This task's own tests first, fail-fast ─────────────────────────────
+
+[[check]]
+name = "gomcmds command-line tests pass: help, repo setup/workflows, plan, commit, verify, registry (P4, P5, P10, P11, P14-P16)"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+cd gommod/gomcmds/test
+go test -tags test -count=1 ./... >/dev/null
+"""
+
+[[check]]
+name = "goutils.ChooseVerifySettings is tested per precedence branch (P13)"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+cd gommod/goutils/test
+go test -tags test -count=1 -run TestChooseVerifySettings -v ./... | grep -c '^    --- PASS'
+"""
+equals = "7"
+
+[[check]]
+name = "RootConfigV1.Merge keeps CLI values the project config leaves unset"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+cd gommod/gomcfg/test
+go test -tags test -count=1 -run TestRootConfigV1Merge ./... >/dev/null
+"""
+
+# ── The project's tests, vet and lint (P17) ───────────────────────────
+
+# askai runs with neither AI CLI on PATH: its live calls cannot
+# authenticate under the runner's temp HOME, so its provider cases skip.
+[[check]]
+name = "just test passes (P17)"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+PATH="$(dirname "$(command -v go)"):$(dirname "$(command -v just)"):/usr/bin:/bin" \
+  just test >/dev/null
+"""
+
+[[check]]
+name = "just vet passes (P17)"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+just vet >/dev/null
+"""
+
+[[check]]
+name = "just lint reports 0 issues in all nine lint targets, gomcmds/test included (P17)"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+just lint 2>&1 | grep -c '^0 issues\\.$'
+"""
+equals = "9"
+
+# ── The real binary, end to end ────────────────────────────────────────
+
+[[check]]
+name = "with an invalid scan_dirs entry, gomion plan exits 3 (ExitConfigParseError) and gomion help exits 0 (P10)"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+bin="$(mktemp -d)/gomion"
+(cd cmd/gomion && go build -o "$bin" .)
+mkdir -p "$HOME/.config/gomion"
+printf '{"version":1,"scan_dirs":[""]}' > "$HOME/.config/gomion/config.json"
+set +e
+"$bin" plan . >/dev/null 2>&1; echo "plan $?"
+"$bin" help >/dev/null 2>&1; echo "help $?"
+"""
+equals = """plan 3
+help 0"""
+
+[[check]]
+name = "gomion repo setup --check . checks only the current repo, not the command words (P4)"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+bin="$(mktemp -d)/gomion"
+(cd cmd/gomion && go build -o "$bin" .)
+repo="$(mktemp -d)/solo"
+mkdir -p "$repo"
+printf 'module github.com/acme/solo\\n\\ngo 1.27\\n' > "$repo/go.mod"
+cd "$repo"
+git init -q
+git add -A
+git -c user.name=t -c user.email=t@example.com commit -q -m fixture
+set +e
+"$bin" repo setup --check . 2>&1 | sed -E 's#^.*/solo:#solo:#; s#^Error:.*#Error#'
+"""
+equals = """solo: 2 would change
+  [workflows] .github/workflows/test.yml: missing
+  [workflows] .github/workflows/release.yml: missing
+Error"""
+
+[[check]]
+name = "gomion verify --verbose is an unknown flag (exit 1) and help verify lists --stream with no shortcut (P11)"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+bin="$(mktemp -d)/gomion"
+(cd cmd/gomion && go build -o "$bin" .)
+set +e
+"$bin" verify --verbose >/dev/null 2>&1; echo "verbose $?"
+"$bin" help verify | grep -E '^ +(-[a-z], )?--stream '
+"""
+equals = """verbose 1
+   --stream          Print each tool's output line by line as it runs [optional]"""
+
+[[check]]
+name = "gomion has no --dry-run, --force or --timeout global flag (P6)"
+sh   = """
+set -e
+export GOWORK="$("$ENDLESS_VERIFY_DIR/gowork.sh")"
+bin="$(mktemp -d)/gomion"
+(cd cmd/gomion && go build -o "$bin" .)
+set +e
+for f in --dry-run --force --timeout=3; do "$bin" help "$f" >/dev/null 2>&1; echo "$f $?"; done
+"""
+equals = """--dry-run 1
+--force 1
+--timeout=3 1"""
+
+# ── Structure the plan names ───────────────────────────────────────────
+
+[[check]]
+name = "gommod/go.mod requires go-cliutil v0.6.0 and go-cfgstore v0.4.1 (P1)"
+sh   = "grep -E '^\\s+github.com/mikeschinkel/go-(cliutil|cfgstore) ' gommod/go.mod | awk '{print $1, $2}'"
+equals = """github.com/mikeschinkel/go-cfgstore v0.4.1
+github.com/mikeschinkel/go-cliutil v0.6.0"""
+
+[[check]]
+name = "all seven commands register a CommandFunc and implement Handle(cliutil.HandleArgs) (P2)"
+sh   = """
+printf '%s %s\\n' \
+  "$(grep -h 'cliutil.RegisterCommand(New' gommod/gomcmds/*_cmd.go | wc -l | tr -d ' ')" \
+  "$(grep -hE '^func \\(c \\*[A-Za-z]+Cmd\\) Handle\\(args cliutil.HandleArgs\\)' gommod/gomcmds/*_cmd.go | wc -l | tr -d ' ')"
+"""
+equals = "7 7"
+
+[[check]]
+name = "gomcmds has no package-level flag or operand target vars (P2)"
+sh   = "grep -hE '^var [A-Za-z]+Opts\\b|^\\s+(String|Strings|Bool|Int):\\s+[a-z][A-Za-z]*Opts\\.' gommod/gomcmds/*_cmd.go | wc -l | tr -d ' '"
+equals = "0"
+
+[[check]]
+name = "no gomcmds ArgDef or FlagDef uses Default (P3)"
+sh   = "grep -hE '^\\s+Default:' gommod/gomcmds/*_cmd.go | wc -l | tr -d ' '"
+equals = "0"
+
+[[check]]
+name = "gomcfg.Flags, gomcfg.Options, gommod.ParseOptions and gommod.ParseConfig are gone (P7)"
+sh   = """
+ls gommod/gomcfg/flags.go gommod/gomcfg/options.go gommod/parse_options.go gommod/parse_config.go 2>/dev/null | wc -l | tr -d ' '
+grep -rhE 'gomcfg\\.(Flags|Options|NewFlags|NewOptions)\\b|func ParseOptions\\b' --include='*.go' gommod cmd | grep -v '^//' | wc -l | tr -d ' '
+grep -hE '^func ParseConfig' gommod/*.go | wc -l | tr -d ' '
+"""
+equals = """0
+0
+0"""
+
+[[check]]
+name = "RunCLI runs one CmdRunner with CLIConfigFunc and gomion.NewOptions; gommod calls no ParseGlobalOptions, SetWriter or cliutil.Printf (P8)"
+sh   = """
+grep -c 'cliutil.NewCmdRunner(' gommod/run_cli.go
+grep -cF 'Config:  cfgstore.CLIConfigFunc[gomcfg.RootConfigV1](cfgstore.CLIConfigArgs{})' gommod/run_cli.go
+grep -cF 'Options: gomion.NewOptions,' gommod/run_cli.go
+grep -rhE 'ParseGlobalOptions|SetWriter|cliutil\\.Printf' --include='*.go' gommod | grep -v '^\\s*//' | wc -l | tr -d ' '
+"""
+equals = """1
+1
+1
+0"""
+
+[[check]]
+name = "gompkg.ParseConfig takes a cliutil.Config and gompkg.Config has no Options, Logger or Writer field (P9)"
+sh   = """
+grep -c '^func ParseConfig(cfg cliutil.Config) (c \\*Config, err error)' gommod/gompkg/config.go
+sed -n '/^type Config struct/,/^}/p' gommod/gompkg/config.go | grep -cE '^\\s+(Options|Logger|Writer)\\b'
+"""
+equals = """1
+0"""
+
+[[check]]
+name = "verify --tools is a Split Strings flag (P12)"
+sh   = "sed -n '/Name: *\"tools\"/,/}/p' gommod/gomcmds/verify_cmd.go | grep -cE 'Strings: +&c.tools|Split: +true'"
+equals = "2"
+
+# ── Exclusions hold ────────────────────────────────────────────────────
+
+[[check]]
+name = "RunCLI takes no arguments and gains no StdIO or DirsProvider injection (P19)"
+sh   = "grep -cE '^func RunCLI\\(\\) \\{$' gommod/run_cli.go; grep -cE 'StdIO|DirsProvider|RunCLIArgs' gommod/run_cli.go"
+equals = """1
+0"""
+
+[[check]]
+name = "no gomion go.mod loses a replace directive (P20)"
+sh   = "git diff main...HEAD -- '*go.mod' | grep -c '^-replace'"
+equals = "0"
+
+[[check]]
+name = "no TUI test is added (P18)"
+sh   = "git diff --name-only main...HEAD -- gommod/gomtui | wc -l | tr -d ' '"
+equals = "0"
