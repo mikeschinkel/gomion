@@ -121,3 +121,8 @@ statement = "gomcfg.LoadRootConfigV1 and gomcfg.ErrParsingFlags, which nothing c
 id = "P24"
 kind = "deliverable"
 statement = "gompkg.Plan prints its repo list through the run's Writer instead of fmt.Printf"
+
+[[item]]
+id = "P25"
+kind = "deliverable"
+statement = "repo setup and repo workflows usage lines name the full command path"
