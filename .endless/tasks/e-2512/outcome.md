@@ -59,3 +59,9 @@ Choosing among these is E-2518's job. This task does not decide it.
 ## Addendum: #101's merge conflict
 
 #101 shows `CONFLICTING` because upstream added `resetTouched()` directly after `xtermCaps()` in `terminal_renderer.go`, the same spot where #101 adds `isJediTerm()`. Both sides also add an import (`os` vs `unicode/utf8`). The fix is to keep both functions and both imports. I reproduced it in a scratch clone: after rebasing onto upstream main and keeping both sides, `go test ./...` passes. #100 has no conflicts.
+
+## Addendum: after the uv fork was rebased (2026-11-26)
+
+Mike rebased `feat/jediterm-autodetect` onto upstream main 8ed4998 (it is now 6e64791). gomion builds against that checkout through its `replace`, and with gomion's current pins (`bubbletea v2.0.2`, `x/ansi v0.11.6`) **ultraviolet no longer compiles**. `uv.go` needs `ansi.ProgramState*`/`ansi.ProgramStatusKind*`, which first appear in x/ansi v0.12.0. With `bubbletea v2.2.0` (which brings in x/ansi v0.12.0) plus the rebased uv fork, bubbletea and ultraviolet compile. So once the fork is rebased, gomion has to move to bubbletea v2.2.0, or at least x/ansi v0.12.0. The bubbletea `replace` adds nothing and can go.
+
+Mike's decision (2026-11-26): keep the uv fork. The hard-tab workaround was rejected as fragile complexity, adopted only to avoid maintaining a trivial fork.
