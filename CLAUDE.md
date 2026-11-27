@@ -66,14 +66,15 @@ If you are adding implementing configuration file storage or files in ~/.configy
 ```
 cmd/gomion/main.go
   → gommod.RunCLI()
-    → Parse CLI args (cliutil.ParseCLIOptions)
-    → Load configs (gomcfg.LoadRootConfigV1)
-    → Transform to runtime config
-    → Setup logger/writer
-    → gommod.Run()
-      → Create CmdRunner
-      → Parse command from args
-      → Execute command.Handle()
+    → Set up the file logger (go-cfgstore)
+    → cliutil.NewCmdRunner(Config: cfgstore.CLIConfigFunc[gomcfg.RootConfigV1],
+                           Options: gomion.NewOptions)
+    → runner.Run(os.Args[1:])
+      → Parse global and command flags and operands into the command's fields
+      → Load *gomcfg.RootConfigV1; a command needing it calls
+        gompkg.ParseConfig from its ApplyConfig
+      → command.Handle(cliutil.HandleArgs)
+    → os.Exit(cliutil.ExitCode(err))
 ```
 
 ### Package Responsibilities
@@ -81,10 +82,7 @@ cmd/gomion/main.go
 #### Gomion Specific
 **`gommod/`**
 - Go module `github.com/mikeschinkel/gomion/gommod`
-- `run_cli.go` - Entry point, options/config parsing, initialization
-- `run.go` - Core execution, command runner orchestration
-- `parse_config.go` - Config transformation
-- `parse_options.go` - Options transformation
+- `run_cli.go` - Entry point: sets up the logger, runs one go-cliutil CmdRunner
 - Contains many sub-packages; see below
 - Contains **ALL** Gomion functionality
 

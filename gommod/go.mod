@@ -12,7 +12,7 @@ require (
 	github.com/jedib0t/go-pretty/v6 v6.7.8
 	github.com/lucasb-eyer/go-colorful v1.4.0
 	github.com/mikeschinkel/go-cfgstore v0.4.1
-	github.com/mikeschinkel/go-cliutil v0.3.0
+	github.com/mikeschinkel/go-cliutil v0.6.0
 	github.com/mikeschinkel/go-diffutils v0.0.0
 	github.com/mikeschinkel/go-dt v0.7.0
 	github.com/mikeschinkel/go-dt/appinfo v0.2.1

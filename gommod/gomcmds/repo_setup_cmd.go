@@ -8,46 +8,45 @@ import (
 
 var _ cliutil.CommandHandler = (*RepoSetupCmd)(nil)
 
-var repoSetupOpts = &struct {
-	dir   *string
-	check *bool
-}{
-	dir:   new(string),
-	check: new(bool),
-}
-
 // RepoSetupCmd runs every repo setup step
 type RepoSetupCmd struct {
 	*cliutil.CmdBase
+	dirs  []string
+	check bool
 }
 
 func init() {
-	cliutil.RegisterCommand(&RepoSetupCmd{
-		CmdBase: cliutil.NewCmdBase(cliutil.CmdArgs{
-			Order:       10,
-			Name:        "setup",
-			Usage:       "setup [--check] [dir...]",
-			Description: "Run every repo setup step: raise go directives to Go " + gompkg.GoMinimumVersion + ", then generate CI workflows",
-			ArgDefs:     repoDirArgDefs(repoSetupOpts.dir),
-			FlagSets:    repoCheckFlagSets("setup", repoSetupOpts.check),
-		}),
-	}, &RepoCmd{})
+	cliutil.RegisterCommand(NewRepoSetupCmd, &RepoCmd{})
+}
+
+// NewRepoSetupCmd is the repo setup command's cliutil.CommandFunc
+func NewRepoSetupCmd() cliutil.Command {
+	c := &RepoSetupCmd{}
+	c.CmdBase = cliutil.NewCmdBase(cliutil.CmdArgs{
+		Order:       10,
+		Name:        "setup",
+		Usage:       "repo setup [--check] [dir...]",
+		Description: "Run every repo setup step: raise go directives to Go " + gompkg.GoMinimumVersion + ", then generate CI workflows",
+		ArgDefs:     repoDirArgDefs(&c.dirs),
+		FlagSets:    repoCheckFlagSets("setup", &c.check),
+	})
+	return c
 }
 
 // Handle runs every setup step on each repo named
-func (c *RepoSetupCmd) Handle() (err error) {
-	return runRepoSetup(c.CmdBase, nil, *repoSetupOpts.check)
+func (c *RepoSetupCmd) Handle(args cliutil.HandleArgs) (err error) {
+	return runRepoSetup(args, c.dirs, nil, c.check)
 }
 
-// repoDirArgDefs documents the repo dirs; Handle reads them all from Args
-func repoDirArgDefs(dir *string) []*cliutil.ArgDef {
+// repoDirArgDefs declares the variadic dir operand, "." when none is given
+func repoDirArgDefs(dirs *[]string) []*cliutil.ArgDef {
 	return []*cliutil.ArgDef{
 		{
-			Name:    "dir",
-			Usage:   "Directory inside each repo to set up (repeatable)",
-			Default: ".",
-			String:  dir,
-			Example: "~/Projects/go-pkgs/go-dt",
+			Name:           "dir",
+			Usage:          "Directory inside each repo to set up",
+			DefaultStrings: []string{"."},
+			Strings:        dirs,
+			Example:        "~/Projects/go-pkgs/go-dt",
 		},
 	}
 }
@@ -67,26 +66,18 @@ func repoCheckFlagSets(name string, check *bool) []*cliutil.FlagSet {
 	}
 }
 
-// runRepoSetup runs steps (nil for all) on each dir in Args, "." when none
-// KNOWN BUG, tracked by E-2540 (blocked on go-cliutil E-2544): c.Args holds
-// the command words and flags as well as the directories, so `repo setup`
-// tries to chdir into "repo", "setup" and "--check". Do not file it again.
-func runRepoSetup(c *cliutil.CmdBase, steps []gompkg.RepoSetupStep, check bool) (err error) {
-	var dirs []string
+// runRepoSetup runs steps (nil for all) on each of dirs, collecting the error
+// from each dir so one failing repo does not stop the rest
+func runRepoSetup(args cliutil.HandleArgs, dirs []string, steps []gompkg.RepoSetupStep, check bool) (err error) {
 	var dir dt.DirPath
 	var result gompkg.RepoSetupResult
 	var errs []error
 	var pending bool
 
-	dirs = c.Args
-	if len(dirs) == 0 {
-		dirs = []string{"."}
-	}
-
 	for _, d := range dirs {
 		dir, err = dt.DirPath(d).Expand()
 		if err == nil {
-			result, err = gompkg.RunRepoSetup(c.Context, gompkg.RepoSetupArgs{
+			result, err = gompkg.RunRepoSetup(args.Context, gompkg.RepoSetupArgs{
 				Dir:   dir,
 				Steps: steps,
 				Check: check,
@@ -96,7 +87,7 @@ func runRepoSetup(c *cliutil.CmdBase, steps []gompkg.RepoSetupStep, check bool) 
 			errs = append(errs, err)
 			continue
 		}
-		printRepoSetupResult(c, result, check)
+		printRepoSetupResult(args.Writer, result, check)
 		if result.Refused() || (check && !result.Clean()) {
 			pending = true
 		}
@@ -109,18 +100,18 @@ func runRepoSetup(c *cliutil.CmdBase, steps []gompkg.RepoSetupStep, check bool) 
 	return err
 }
 
-func printRepoSetupResult(c *cliutil.CmdBase, result gompkg.RepoSetupResult, check bool) {
+func printRepoSetupResult(w cliutil.Writer, result gompkg.RepoSetupResult, check bool) {
 	var verb = "changed"
 
 	if check {
 		verb = "would change"
 	}
 	if result.Clean() {
-		c.Writer.Printf("%s: up to date\n", result.Root)
+		w.Printf("%s: up to date\n", result.Root)
 		return
 	}
-	c.Writer.Printf("%s: %d %s\n", result.Root, len(result.Changes), verb)
+	w.Printf("%s: %d %s\n", result.Root, len(result.Changes), verb)
 	for _, ch := range result.Changes {
-		c.Writer.Printf("  [%s] %s: %s\n", ch.Step, ch.Path, ch.Detail)
+		w.Printf("  [%s] %s: %s\n", ch.Step, ch.Path, ch.Detail)
 	}
 }

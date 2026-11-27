@@ -7,7 +7,6 @@ import (
 	"github.com/mikeschinkel/go-cfgstore"
 	"github.com/mikeschinkel/go-dt"
 	"github.com/mikeschinkel/go-dt/appinfo"
-	"github.com/mikeschinkel/gomion/gommod/gomion"
 )
 
 const (
@@ -29,10 +28,28 @@ type RootConfigV1 struct {
 	rootConfigV1Base `json:",inline"`
 }
 
+// Merge layers c, the project config, over rc, the config merged so far (the
+// user's CLI config). go-cfgstore calls it on the later, higher-precedence
+// config. A project value replaces the CLI value only when it is set, because
+// the project file, <repo>/.gomion/config.json, is the repo config and rarely
+// holds root keys.
 func (c *RootConfigV1) Merge(rc cfgstore.RootConfig) cfgstore.RootConfig {
-	// Nothing to do, yet. Note that this is returning `rc` instead of `c` which
-	// means it is return CLI Config and not Project Config
-	return rc
+	var merged RootConfigV1
+	var base, ok = rc.(*RootConfigV1)
+
+	if !ok || base == nil {
+		merged = *c
+		goto end
+	}
+	merged = *base
+	if len(c.ScanDirs) > 0 {
+		merged.ScanDirs = c.ScanDirs
+	}
+	if len(c.ModuleSpecs) > 0 {
+		merged.ModuleSpecs = c.ModuleSpecs
+	}
+end:
+	return &merged
 }
 
 func (c *RootConfigV1) RootConfig() {}
@@ -73,30 +90,6 @@ func (c *RootConfigV1) Bytes() []byte {
 		panic(err)
 	}
 	return b
-}
-
-type LoadRootConfigV1Args struct {
-	AppInfo appinfo.AppInfo
-	Options cfgstore.Options
-}
-
-func LoadRootConfigV1(args LoadRootConfigV1Args) (_ *RootConfigV1, err error) {
-	var dirTypes = []cfgstore.DirType{cfgstore.CLIConfigDirType}
-
-	configStores := cfgstore.NewConfigStores(cfgstore.ConfigStoresArgs{
-		DirTypes: dirTypes,
-		ConfigStoreArgs: cfgstore.ConfigStoreArgs{
-			ConfigSlug:  gomion.ConfigSlug,
-			RelFilepath: gomion.ConfigFile,
-		},
-	})
-
-	// Get externally set options such as via the switches on the command line
-	return cfgstore.LoadConfigStores[RootConfigV1, *RootConfigV1](configStores, cfgstore.RootConfigArgs{
-		DirTypes: dirTypes,
-		Options:  args.Options,
-	})
-
 }
 
 type SaveRootConfigV1Args struct {

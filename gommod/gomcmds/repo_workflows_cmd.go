@@ -7,33 +7,32 @@ import (
 
 var _ cliutil.CommandHandler = (*RepoWorkflowsCmd)(nil)
 
-var repoWorkflowsOpts = &struct {
-	dir   *string
-	check *bool
-}{
-	dir:   new(string),
-	check: new(bool),
-}
-
 // RepoWorkflowsCmd runs only the workflows setup step
 type RepoWorkflowsCmd struct {
 	*cliutil.CmdBase
+	dirs  []string
+	check bool
 }
 
 func init() {
-	cliutil.RegisterCommand(&RepoWorkflowsCmd{
-		CmdBase: cliutil.NewCmdBase(cliutil.CmdArgs{
-			Order:       20,
-			Name:        "workflows",
-			Usage:       "workflows [--check] [dir...]",
-			Description: "Generate .github/workflows/test.yml and release.yml from the repo's go.mod files",
-			ArgDefs:     repoDirArgDefs(repoWorkflowsOpts.dir),
-			FlagSets:    repoCheckFlagSets("workflows", repoWorkflowsOpts.check),
-		}),
-	}, &RepoCmd{})
+	cliutil.RegisterCommand(NewRepoWorkflowsCmd, &RepoCmd{})
+}
+
+// NewRepoWorkflowsCmd is the repo workflows command's cliutil.CommandFunc
+func NewRepoWorkflowsCmd() cliutil.Command {
+	c := &RepoWorkflowsCmd{}
+	c.CmdBase = cliutil.NewCmdBase(cliutil.CmdArgs{
+		Order:       20,
+		Name:        "workflows",
+		Usage:       "repo workflows [--check] [dir...]",
+		Description: "Generate .github/workflows/test.yml and release.yml from the repo's go.mod files",
+		ArgDefs:     repoDirArgDefs(&c.dirs),
+		FlagSets:    repoCheckFlagSets("workflows", &c.check),
+	})
+	return c
 }
 
 // Handle runs the workflows step on each repo named
-func (c *RepoWorkflowsCmd) Handle() (err error) {
-	return runRepoSetup(c.CmdBase, []gompkg.RepoSetupStep{&gompkg.WorkflowsStep{}}, *repoWorkflowsOpts.check)
+func (c *RepoWorkflowsCmd) Handle(args cliutil.HandleArgs) (err error) {
+	return runRepoSetup(args, c.dirs, []gompkg.RepoSetupStep{&gompkg.WorkflowsStep{}}, c.check)
 }

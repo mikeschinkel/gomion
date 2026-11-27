@@ -5,27 +5,23 @@ import (
 )
 
 var _ cliutil.Options = (*Options)(nil)
-var _ cliutil.GlobalOptionsGetter = (*Options)(nil)
 
-// Options contains parsed, strongly-typed runtime options for the Gomion CLI.
-// It embeds *cliutil.GlobalOptions to inherit standard CLI behaviors like Quiet() and Verbosity().
-type globalOptions = cliutil.GlobalOptions
+// Options holds the run's global flags. It embeds *cliutil.GlobalOptions for
+// --quiet and --verbosity.
 type Options struct {
-	*globalOptions
-	// TODO: Add CLI-specific typed fields here as needed
+	*cliutil.GlobalOptions
 }
 
-func (opts *Options) Options() {}
-
-func (opts *Options) GlobalOptions() *cliutil.GlobalOptions {
-	return opts.globalOptions
-}
-
-func NewOptions(args OptionsArgs) *Options {
-	return &Options{globalOptions: args.GlobalOptions}
-}
-
-type OptionsArgs struct {
-	GlobalOptions *cliutil.GlobalOptions
-	// TODO: Add CLI-specific typed fields here as needed
+// NewOptions is gomion's cliutil.OptionsFunc. It omits --dry-run, --force and
+// --timeout, which no gomion command reads.
+func NewOptions() cliutil.Options {
+	return &Options{
+		GlobalOptions: cliutil.NewGlobalOptions(cliutil.GlobalOptionsArgs{
+			Omit: []string{
+				cliutil.DryRunFlagName,
+				cliutil.ForceFlagName,
+				cliutil.TimeoutFlagName,
+			},
+		}),
+	}
 }

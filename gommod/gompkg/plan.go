@@ -2,7 +2,6 @@ package gompkg
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"sort"
 
@@ -124,9 +123,9 @@ func Plan(ctx context.Context, startDir string, args PlanArgs) (result *PlanResu
 
 	// Format and print the grouped output
 	for repoDir, modules := range traverseResult.RepoModules.Iterator() {
-		fmt.Printf("\nRepo: %s\n", repoDir)
+		args.Writer.Printf("\nRepo: %s\n", repoDir)
 		for _, modDir := range modules {
-			fmt.Printf("  Module: %s\n", modDir)
+			args.Writer.Printf("  Module: %s\n", modDir)
 		}
 	}
 

@@ -17,89 +17,83 @@ import (
 
 var _ cliutil.CommandHandler = (*VerifyCmd)(nil)
 
-var verifyOpts = &struct {
-	dir      *string
-	tools    *string
-	failFast *bool
-	timeout  *int
-	jsonOut  *bool
-	verbose  *bool
-}{
-	dir:      new(string),
-	tools:    new(string),
-	failFast: new(bool),
-	timeout:  new(int),
-	jsonOut:  new(bool),
-	verbose:  new(bool),
-}
-
 // VerifyCmd handles running verification tools (vet, test, lint)
 type VerifyCmd struct {
 	*cliutil.CmdBase
+	dir      string
+	tools    []string
+	failFast bool
+	timeout  int
+	jsonOut  bool
+	stream   bool
 }
 
 func init() {
-	cliutil.RegisterCommand(&VerifyCmd{
-		CmdBase: cliutil.NewCmdBase(cliutil.CmdArgs{
-			Order:       50,
-			Name:        "verify",
-			Usage:       "verify [flags] [directory]",
-			Description: "Run verification tools (go vet, go test, golangci-lint) on a Go module",
-			ArgDefs: []*cliutil.ArgDef{
-				{
-					Name:    "dir",
-					Usage:   "Go Module directory",
-					Default: ".",
-					String:  verifyOpts.dir,
-					Example: "~/Projects/example/mygomod",
-				},
+	cliutil.RegisterCommand(NewVerifyCmd)
+}
+
+// NewVerifyCmd is the verify command's cliutil.CommandFunc
+func NewVerifyCmd() cliutil.Command {
+	c := &VerifyCmd{}
+	c.CmdBase = cliutil.NewCmdBase(cliutil.CmdArgs{
+		Order:       50,
+		Name:        "verify",
+		Usage:       "verify [flags] [directory]",
+		Description: "Run verification tools (go vet, go test, golangci-lint) on a Go module",
+		ArgDefs: []*cliutil.ArgDef{
+			{
+				Name:          "dir",
+				Usage:         "Go Module directory",
+				DefaultString: ".",
+				String:        &c.dir,
+				Example:       "~/Projects/example/mygomod",
 			},
-			FlagSets: []*cliutil.FlagSet{
-				{
-					Name: "verify",
-					FlagDefs: []cliutil.FlagDef{
-						{
-							Name:    "tools",
-							Usage:   "Comma-separated list of tools to run: vet,test,lint (default: all)",
-							String:  verifyOpts.tools,
-							Example: "vet,test",
-						},
-						{
-							Name:  "fail-fast",
-							Usage: "Stop on first tool failure (cancel remaining tools)",
-							Bool:  verifyOpts.failFast,
-						},
-						{
-							Name:    "tool-timeout",
-							Usage:   "Per-tool timeout in minutes (0 = default 10 min)",
-							Default: 0,
-							Int:     verifyOpts.timeout,
-							Example: "10",
-						},
-						{
-							Name:  "json",
-							Usage: "Output results as JSON (for CI)",
-							Bool:  verifyOpts.jsonOut,
-						},
-						{
-							Name:     "verbose",
-							Shortcut: 'v',
-							Usage:    "Show tool output line-by-line during execution",
-							Bool:     verifyOpts.verbose,
-						},
+		},
+		FlagSets: []*cliutil.FlagSet{
+			{
+				Name: "verify",
+				FlagDefs: []cliutil.FlagDef{
+					{
+						Name:    "tools",
+						Usage:   "Tools to run, comma-separated or repeated: tidy,vet,test,lint,gopls (default: all)",
+						Strings: &c.tools,
+						Split:   true,
+						Example: "vet,test",
+					},
+					{
+						Name:  "fail-fast",
+						Usage: "Stop on first tool failure (cancel remaining tools)",
+						Bool:  &c.failFast,
+					},
+					{
+						Name:    "tool-timeout",
+						Usage:   "Per-tool timeout in minutes (0 = repo config, else 10 min)",
+						Int:     &c.timeout,
+						Example: "10",
+					},
+					{
+						Name:  "json",
+						Usage: "Output results as JSON (for CI)",
+						Bool:  &c.jsonOut,
+					},
+					{
+						Name:  "stream",
+						Usage: "Print each tool's output line by line as it runs",
+						Bool:  &c.stream,
 					},
 				},
 			},
-		}),
+		},
 	})
+	return c
 }
 
 // Handle executes the verify command
-func (c *VerifyCmd) Handle() (err error) {
+func (c *VerifyCmd) Handle(args cliutil.HandleArgs) (err error) {
 	var moduleDir dt.DirPath
-	var timeout time.Duration
 	var lintTimeout time.Duration
-	var tools []string
+	var settings goutils.VerifySettings
+	var settingsArgs goutils.VerifySettingsArgs
 	var result goutils.VerifyResult
 	var ctx context.Context
 	var repoConfig *gomcfg.RepoConfigV1
@@ -110,6 +104,8 @@ func (c *VerifyCmd) Handle() (err error) {
 	var canaryDir dt.DirPath
 	var configDir dt.DirPath
 	var cdErr error
+	var onProgress func(goutils.ToolResult)
+	var onOutputLine func(string, string)
 
 	// Resolve canary dir for pre-flight build cache check (non-fatal)
 	configDir, cdErr = cfgstore.CLIConfigDir(gomion.ConfigSlug)
@@ -117,18 +113,12 @@ func (c *VerifyCmd) Handle() (err error) {
 		canaryDir = dt.DirPathJoin(configDir, "canary")
 	}
 
-	moduleDir, err = dt.ParseDirPath(*verifyOpts.dir)
-	if err != nil {
-		moduleDir = "."
-		err = nil //nolint:ineffassign // an unparseable --dir falls back to the current directory
-	}
-
-	moduleDir, err = moduleDir.Expand()
+	moduleDir, err = dt.DirPath(c.dir).Expand()
 	if err != nil {
 		goto end
 	}
 
-	ctx = c.CmdRunnerArgs.Context
+	ctx = args.Context
 
 	// Load repo config (nil config is valid - means no config file)
 	repoConfig, err = gomcfg.LoadRepoConfigV1(ctx, moduleDir)
@@ -144,69 +134,41 @@ func (c *VerifyCmd) Handle() (err error) {
 	// Module path for per-module config lookup
 	modulePath = string(moduleDir)
 
-	// Determine tools to run (CLI flag > config > default)
-	if *verifyOpts.tools != "" {
-		tools = strings.Split(*verifyOpts.tools, ",")
-		for i, t := range tools {
-			tools[i] = strings.TrimSpace(t)
-		}
-	} else if verifyConfig != nil {
-		tools = verifyConfig.GetTools(modulePath, goutils.AllTools())
+	settingsArgs = goutils.VerifySettingsArgs{
+		FlagTools:   c.tools,
+		FlagTimeout: time.Duration(c.timeout) * time.Minute,
 	}
-
-	// Determine timeout (CLI flag > config > default)
-	if *verifyOpts.timeout > 0 {
-		timeout = time.Duration(*verifyOpts.timeout) * time.Minute
-	} else if verifyConfig != nil && verifyConfig.GetTimeout() > 0 {
-		timeout = verifyConfig.GetTimeout()
-	} else {
-		timeout = goutils.DefaultCLITimeout
-	}
-
-	// Get lint-specific timeout from config
 	if verifyConfig != nil {
+		settingsArgs.ConfigTools = verifyConfig.GetTools(modulePath, goutils.AllTools())
+		settingsArgs.ConfigTimeout = verifyConfig.GetTimeout()
 		lintTimeout = verifyConfig.GetLintTimeout(modulePath)
-	}
-
-	// Get test flags from config
-	if verifyConfig != nil {
 		testFlags = verifyConfig.GetTestFlags(modulePath)
-	}
-
-	// Get lint version from config
-	if verifyConfig != nil && verifyConfig.LintVersion != "" {
 		lintVersion = verifyConfig.LintVersion
 	}
+	settings = goutils.ChooseVerifySettings(settingsArgs)
 
+	onProgress, onOutputLine = verifyCallbacks(args.Writer, c.jsonOut, c.stream)
 	result, err = goutils.Verify(goutils.VerifyArgs{
-		Modules:     []dt.DirPath{moduleDir},
-		Tools:       tools,
-		FailFast:    *verifyOpts.failFast,
-		Timeout:     timeout,
-		LintTimeout: lintTimeout,
-		TestFlags:   testFlags,
-		LintVersion: lintVersion,
-		CanaryDir:   canaryDir,
-		Ctx:         ctx,
-		OnProgress: func(r goutils.ToolResult) {
-			if !*verifyOpts.jsonOut {
-				c.printToolProgress(r)
-			}
-		},
-		OnOutputLine: func(toolName string, line string) {
-			if *verifyOpts.verbose {
-				c.Writer.Printf("[%s] %s\n", toolName, line)
-			}
-		},
+		Modules:      []dt.DirPath{moduleDir},
+		Tools:        settings.Tools,
+		FailFast:     c.failFast,
+		Timeout:      settings.Timeout,
+		LintTimeout:  lintTimeout,
+		TestFlags:    testFlags,
+		LintVersion:  lintVersion,
+		CanaryDir:    canaryDir,
+		Ctx:          ctx,
+		OnProgress:   onProgress,
+		OnOutputLine: onOutputLine,
 	})
 	if err != nil {
 		goto end
 	}
 
-	if *verifyOpts.jsonOut {
-		err = c.outputJSON(result)
+	if c.jsonOut {
+		err = outputJSON(args.Writer, result)
 	} else {
-		c.outputHuman(result)
+		outputHuman(args.Writer, result)
 	}
 
 	// Set error if verification failed (for exit code)
@@ -218,14 +180,26 @@ end:
 	return err
 }
 
-func (c *VerifyCmd) printToolProgress(r goutils.ToolResult) {
-	// Show the command being run
-	c.Writer.Printf("$ %s\n", r.Command)
-
-	// Show raw output (stdout/stderr combined)
-	if r.Output != "" {
-		c.Writer.Printf("%s\n", r.Output)
+// verifyCallbacks returns verify's progress and per-line callbacks. With
+// stream, each output line prints as the tool writes it, so the after-tool
+// report shows only the command; without it, the report shows the output.
+// JSON output prints neither.
+func verifyCallbacks(w cliutil.Writer, jsonOut, stream bool) (onProgress func(goutils.ToolResult), onOutputLine func(string, string)) {
+	onProgress = func(r goutils.ToolResult) {
+		if jsonOut {
+			return
+		}
+		w.Printf("$ %s\n", r.Command)
+		if !stream && r.Output != "" {
+			w.Printf("%s\n", r.Output)
+		}
 	}
+	onOutputLine = func(toolName string, line string) {
+		if stream {
+			w.Printf("[%s] %s\n", toolName, line)
+		}
+	}
+	return onProgress, onOutputLine
 }
 
 // ANSI color codes
@@ -235,12 +209,12 @@ const (
 	colorBrightGreen = "\x1b[1;32m"
 )
 
-func (c *VerifyCmd) outputHuman(result goutils.VerifyResult) {
+func outputHuman(w cliutil.Writer, result goutils.VerifyResult) {
 	// Tools already printed via OnProgress callback
 	// Show a clear summary line at the end
 
 	if result.AllPassed {
-		c.Writer.Printf("%sSUCCEEDED%s\n", colorBrightGreen, colorReset)
+		w.Printf("%sSUCCEEDED%s\n", colorBrightGreen, colorReset)
 		return
 	}
 
@@ -264,7 +238,7 @@ func (c *VerifyCmd) outputHuman(result goutils.VerifyResult) {
 	if len(skipped) > 0 {
 		summary += " (skipped: " + strings.Join(skipped, ", ") + ")"
 	}
-	c.Writer.Printf("%s%s%s\n", colorBrightRed, summary, colorReset)
+	w.Printf("%s%s%s\n", colorBrightRed, summary, colorReset)
 }
 
 // JSONResult is the JSON output format for verification results
@@ -286,7 +260,7 @@ type JSONToolResult struct {
 	Error    string `json:"error,omitempty"`
 }
 
-func (c *VerifyCmd) outputJSON(result goutils.VerifyResult) (err error) {
+func outputJSON(w cliutil.Writer, result goutils.VerifyResult) (err error) {
 	var jsonBytes []byte
 
 	jsonResult := JSONResult{
@@ -315,7 +289,7 @@ func (c *VerifyCmd) outputJSON(result goutils.VerifyResult) (err error) {
 		goto end
 	}
 
-	_, _ = fmt.Fprintln(c.Writer.Writer(), string(jsonBytes))
+	_, _ = fmt.Fprintln(w.Writer(), string(jsonBytes))
 
 end:
 	return err

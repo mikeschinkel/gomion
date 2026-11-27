@@ -12,20 +12,22 @@ type RepoCmd struct {
 }
 
 func init() {
-	cliutil.RegisterCommand(&RepoCmd{
+	cliutil.RegisterCommand(NewRepoCmd)
+}
+
+// NewRepoCmd is the repo command's cliutil.CommandFunc
+func NewRepoCmd() cliutil.Command {
+	return &RepoCmd{
 		CmdBase: cliutil.NewCmdBase(cliutil.CmdArgs{
 			Order:       60,
 			Name:        "repo",
 			Usage:       "repo <command> [flags] [dir...]",
 			Description: "Keep a repo's own files (CI workflows, go directives) consistent",
 		}),
-	})
+	}
 }
 
 // Handle shows the repo command's help, listing its subcommands
-func (c *RepoCmd) Handle() (err error) {
-	return cliutil.ShowCmdHelp([]string{"repo"}, cliutil.UsageArgs{
-		AppInfo: c.AppInfo,
-		Writer:  c.Writer,
-	})
+func (c *RepoCmd) Handle(args cliutil.HandleArgs) (err error) {
+	return cliutil.ShowCmdHelp(args.CommandPath, args.UsageArgs())
 }
