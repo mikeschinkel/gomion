@@ -1,0 +1,197 @@
+{
+  "reportFormat": "CTRF",
+  "specVersion": "0.2.0",
+  "results": {
+    "tool": {
+      "name": "endless"
+    },
+    "summary": {
+      "tests": 22,
+      "passed": 22,
+      "failed": 0,
+      "skipped": 0,
+      "pending": 0,
+      "other": 0,
+      "start": 1795753897018,
+      "stop": 1795754080060
+    },
+    "tests": [
+      {
+        "name": "gomcmds command-line tests pass: help, repo setup/workflows, plan, commit, verify, registry (P4, P5, P10, P11, P14-P16)",
+        "status": "passed",
+        "duration": 21245,
+        "labels": {
+          "check": "gomcmds command-line tests pass: help, repo setup/workflows, plan, commit, verify, registry (P4, P5, P10, P11, P14-P16)"
+        }
+      },
+      {
+        "name": "no command flag takes --force/-f, --timeout/-t or --dry-run, and a -f clash is caught (P27)",
+        "status": "passed",
+        "duration": 9111,
+        "labels": {
+          "check": "no command flag takes --force/-f, --timeout/-t or --dry-run, and a -f clash is caught (P27)"
+        }
+      },
+      {
+        "name": "goutils.ChooseVerifySettings is tested per precedence branch (P13)",
+        "status": "passed",
+        "duration": 4272,
+        "labels": {
+          "check": "goutils.ChooseVerifySettings is tested per precedence branch (P13)"
+        }
+      },
+      {
+        "name": "RootConfigV1.Merge keeps CLI values the project config leaves unset",
+        "status": "passed",
+        "duration": 4552,
+        "labels": {
+          "check": "RootConfigV1.Merge keeps CLI values the project config leaves unset"
+        }
+      },
+      {
+        "name": "just test passes (P17)",
+        "status": "passed",
+        "duration": 66886,
+        "labels": {
+          "check": "just test passes (P17)"
+        }
+      },
+      {
+        "name": "just vet passes (P17)",
+        "status": "passed",
+        "duration": 8071,
+        "labels": {
+          "check": "just vet passes (P17)"
+        }
+      },
+      {
+        "name": "just lint reports 0 issues in all nine lint targets, gomcmds/test included (P17)",
+        "status": "passed",
+        "duration": 30483,
+        "labels": {
+          "check": "just lint reports 0 issues in all nine lint targets, gomcmds/test included (P17)"
+        }
+      },
+      {
+        "name": "with an invalid scan_dirs entry, gomion plan exits 3 (ExitConfigParseError) and gomion help exits 0 (P10)",
+        "status": "passed",
+        "duration": 10234,
+        "labels": {
+          "check": "with an invalid scan_dirs entry, gomion plan exits 3 (ExitConfigParseError) and gomion help exits 0 (P10)"
+        }
+      },
+      {
+        "name": "gomion repo setup --check . checks only the current repo, not the command words (P4)",
+        "status": "passed",
+        "duration": 8937,
+        "labels": {
+          "check": "gomion repo setup --check . checks only the current repo, not the command words (P4)"
+        }
+      },
+      {
+        "name": "gomion verify --verbose is an unknown flag (exit 1) and help verify lists --stream with no shortcut (P11)",
+        "status": "passed",
+        "duration": 8930,
+        "labels": {
+          "check": "gomion verify --verbose is an unknown flag (exit 1) and help verify lists --stream with no shortcut (P11)"
+        }
+      },
+      {
+        "name": "gomion has no --dry-run, --force or --timeout global flag (P6)",
+        "status": "passed",
+        "duration": 10020,
+        "labels": {
+          "check": "gomion has no --dry-run, --force or --timeout global flag (P6)"
+        }
+      },
+      {
+        "name": "gommod/go.mod requires go-cliutil v0.6.0 and go-cfgstore v0.4.1 (P1)",
+        "status": "passed",
+        "duration": 11,
+        "labels": {
+          "check": "gommod/go.mod requires go-cliutil v0.6.0 and go-cfgstore v0.4.1 (P1)"
+        }
+      },
+      {
+        "name": "all seven commands register a CommandFunc and implement Handle(cliutil.HandleArgs) (P2)",
+        "status": "passed",
+        "duration": 24,
+        "labels": {
+          "check": "all seven commands register a CommandFunc and implement Handle(cliutil.HandleArgs) (P2)"
+        }
+      },
+      {
+        "name": "gomcmds has no package-level flag or operand target vars (P2)",
+        "status": "passed",
+        "duration": 19,
+        "labels": {
+          "check": "gomcmds has no package-level flag or operand target vars (P2)"
+        }
+      },
+      {
+        "name": "no gomcmds ArgDef or FlagDef uses Default (P3)",
+        "status": "passed",
+        "duration": 9,
+        "labels": {
+          "check": "no gomcmds ArgDef or FlagDef uses Default (P3)"
+        }
+      },
+      {
+        "name": "gomcfg.Flags, gomcfg.Options, gommod.ParseOptions and gommod.ParseConfig are gone (P7)",
+        "status": "passed",
+        "duration": 66,
+        "labels": {
+          "check": "gomcfg.Flags, gomcfg.Options, gommod.ParseOptions and gommod.ParseConfig are gone (P7)"
+        }
+      },
+      {
+        "name": "RunCLI runs one CmdRunner with CLIConfigFunc and gomion.NewOptions; gommod calls no ParseGlobalOptions, SetWriter or cliutil.Printf (P8)",
+        "status": "passed",
+        "duration": 57,
+        "labels": {
+          "check": "RunCLI runs one CmdRunner with CLIConfigFunc and gomion.NewOptions; gommod calls no ParseGlobalOptions, SetWriter or cliutil.Printf (P8)"
+        }
+      },
+      {
+        "name": "gompkg.ParseConfig takes a cliutil.Config and gompkg.Config has no Options, Logger or Writer field (P9)",
+        "status": "passed",
+        "duration": 12,
+        "labels": {
+          "check": "gompkg.ParseConfig takes a cliutil.Config and gompkg.Config has no Options, Logger or Writer field (P9)"
+        }
+      },
+      {
+        "name": "verify --tools is a Split Strings flag (P12)",
+        "status": "passed",
+        "duration": 6,
+        "labels": {
+          "check": "verify --tools is a Split Strings flag (P12)"
+        }
+      },
+      {
+        "name": "RunCLI takes no arguments and gains no StdIO or DirsProvider injection (P19)",
+        "status": "passed",
+        "duration": 8,
+        "labels": {
+          "check": "RunCLI takes no arguments and gains no StdIO or DirsProvider injection (P19)"
+        }
+      },
+      {
+        "name": "no gomion go.mod loses a replace directive (P20)",
+        "status": "passed",
+        "duration": 46,
+        "labels": {
+          "check": "no gomion go.mod loses a replace directive (P20)"
+        }
+      },
+      {
+        "name": "no TUI test is added (P18)",
+        "status": "passed",
+        "duration": 11,
+        "labels": {
+          "check": "no TUI test is added (P18)"
+        }
+      }
+    ]
+  }
+}
