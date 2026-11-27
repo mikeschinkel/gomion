@@ -1,0 +1,1 @@
+E-2651 takes over the repo setup argument fix: under go-cliutil v0.6.0, repo setup and repo workflows read a variadic dir operand, with command-line tests on go-fsfix fixtures. E-2555 carries the RunCLI injection work.
