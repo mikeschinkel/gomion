@@ -126,3 +126,8 @@ statement = "gompkg.Plan prints its repo list through the run's Writer instead o
 id = "P25"
 kind = "deliverable"
 statement = "repo setup and repo workflows usage lines name the full command path"
+
+[[item]]
+id = "P26"
+kind = "deliverable"
+statement = "CLAUDE.md's execution flow describes the single-CmdRunner RunCLI"
