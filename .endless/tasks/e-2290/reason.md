@@ -1,0 +1,1 @@
+E-2651 deletes the code this fixes: moving gomion to go-cliutil v0.6.0 removes gommod.Initialize's cliutil.Initialize(writer) call, so there is no swallowed error left to check.
